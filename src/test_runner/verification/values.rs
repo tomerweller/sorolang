@@ -428,7 +428,7 @@ fn full_width_integers_can_start_with_zero_even_at_256_bits() {
     let c = syntax::parse("contract Example { pub fn noop() {} }", Path::new("."))
         .and_then(crate::ir::check)
         .unwrap()
-        .contract;
+        .into_contract();
     for ty in [Type::U32, Type::I32, Type::U256, Type::I256] {
         let params = [("n".into(), ty.clone())];
         let mut leading = std::collections::BTreeSet::new();
@@ -461,7 +461,7 @@ fn bounded_unions_use_a_base_case_and_reserve_all_arguments() {
     )
     .and_then(crate::ir::check)
     .unwrap()
-    .contract;
+    .into_contract();
     fn nodes(tree: &ScVal, depth: u8) -> usize {
         assert!(depth < DEPTH);
         let ScVal::Vec(Some(fields)) = tree else {
@@ -495,7 +495,7 @@ fn nested_paths_have_distinct_repeatable_samples() {
     )
     .and_then(crate::ir::check)
     .unwrap()
-    .contract;
+    .into_contract();
     let params = &c.functions[0].params;
     let inputs = |seed, row| Seed::new(seed, row, "property").args(&c, params).unwrap();
     for row in 1..16 {
@@ -544,7 +544,7 @@ fn boundary_rows_keep_shared_integers_and_cycling_addresses() {
     )
     .and_then(crate::ir::check)
     .unwrap()
-    .contract;
+    .into_contract();
     let boundaries = [0, 1, i32::MAX, i32::MIN, i32::MAX - 1, -1];
     for (row, n) in boundaries.into_iter().enumerate() {
         let args = Seed::new(42, row, "property")
@@ -568,7 +568,7 @@ fn address_and_muxed_generators_cover_variants() {
     )
     .and_then(crate::ir::check)
     .unwrap()
-    .contract;
+    .into_contract();
     let params = &plain.functions[0].params;
 
     // Without interfaces, Address covers both Contract and Account within boundaries.
@@ -602,7 +602,7 @@ fn address_and_muxed_generators_cover_variants() {
     )
     .and_then(crate::ir::check)
     .unwrap()
-    .contract;
+    .into_contract();
     for row in 1..=4 {
         let args = Seed::new(0, row, "sequence")
             .with_adversary(true)

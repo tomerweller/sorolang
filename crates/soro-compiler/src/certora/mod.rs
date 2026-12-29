@@ -8,9 +8,61 @@ mod wasm;
 pub use support::MODEL_LIMITS;
 
 #[doc(hidden)]
-pub use compile::{build_bundle, presence_probe};
-pub use runner::{ProveOptions, ProveReport, assumptions, find_jar, prove_bundle, prove_harness};
+pub use compile::presence_probe;
+pub use runner::{
+    ProveError, ProveOptions, ProveReport, assumptions, find_jar, prove_bundle, prove_harness,
+};
 pub use wasm::{HarnessImport, HarnessRule, instrument_sunbeam};
+
+/// A release and its obligations derived from one immutable checked program.
+/// Host tests can still run if building the symbolic rules fails.
+///
+/// ```compile_fail,E0616
+/// fn omit(release: &mut soro_compiler::certora::Release) {
+///     release.guarantees.methods.remove("transfer");
+/// }
+/// ```
+/// ```compile_fail,E0432
+/// use soro_compiler::certora::build_bundle;
+/// ```
+/// ```compile_fail,E0616
+/// fn replace(ir: &mut soro_compiler::ir::Typed) {
+///     ir.spec = Default::default();
+/// }
+/// ```
+pub struct Release {
+    ir: crate::ir::Typed,
+    wasm: Vec<u8>,
+    guarantees: guarantees::Guarantees,
+    bounded_i128: bool,
+}
+
+impl Release {
+    /// Emit the host WASM and classify obligations for the chosen domain.
+    pub fn new(ir: crate::ir::Typed, bounded_i128: bool) -> crate::Result<Self> {
+        Ok(Self {
+            wasm: crate::backend::emit(&ir)?,
+            guarantees: guarantees::extract(&ir, bounded_i128),
+            ir,
+            bounded_i128,
+        })
+    }
+
+    /// Inspect the checked program used to emit this release.
+    pub fn ir(&self) -> &crate::ir::Typed {
+        &self.ir
+    }
+
+    /// Instrument this release with all of its formal obligations.
+    pub fn bundle(&self) -> Result<Bundle, String> {
+        compile::build_bundle(self)
+    }
+
+    /// Transfer the release bytes, schema and domain-specific obligations to the host.
+    pub fn into_parts(self) -> (Vec<u8>, crate::ir::Contract, guarantees::Guarantees) {
+        (self.wasm, self.ir.into_contract(), self.guarantees)
+    }
+}
 
 /// Bound small `i128` rule inputs/reads to `[-2^48, 2^48]` so linear sums and
 /// differences stay within 56-bit `I128Small` (tag 11).

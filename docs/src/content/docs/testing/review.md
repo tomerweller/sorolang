@@ -45,7 +45,7 @@ soro verify --quick
 soro verify
 ```
 
-1. For a changed storage key, inspect the encoded key, storage class and index types. Test a read from existing storage before accepting the change. `soro audit --lock` replaces the static baseline.
+1. For a storage change, inspect the encoded key, storage class, index and value types. The audit lock includes the named types reachable from those indices and values, so a nested field or enum change appears in the diff. Test a read from existing storage before accepting the change. For events with map data, check each field name against its value. Reordering fields of the same type can change which key receives each value. `soro audit --lock` replaces the static baseline.
 2. For a changed postcondition, inspect `soro verify --infer` alongside the old `.spec.lock`. Add an independent assertion if the new guarantee merely describes the implementation. Review skips and reachability before `soro verify --lock`. Both commands require the prover and skip host and audit checks. If you accept the [bundle-wide `i128` bound](/verification/host/#domain-bounds-and-unmodeled-host-functions), pass `--bounded-i128` consistently across proof runs and locks.
 3. Rerun `soro verify` and review both lock diffs. Archive [reports and failing inputs](/testing/#read-the-report-and-retain-failures) before another run overwrites them. A missing baseline cannot detect drift.
 

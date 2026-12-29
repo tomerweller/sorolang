@@ -185,8 +185,9 @@ impl Sequence {
         p: &Program,
         reference: Option<&Program>,
         e: &mut Evidence,
-    ) -> CheckResult<()> {
+    ) -> CheckResult<bool> {
         let calls = self.execute(s, p)?;
+        let deployed = calls[0].success;
         if let Some(mode) = self.adversary {
             *e.adversaries.entry(mode.into()).or_default() += 1;
         }
@@ -228,7 +229,7 @@ impl Sequence {
                 ));
             }
         }
-        Ok(())
+        Ok(deployed)
     }
     fn minimize(&self, s: &Suite, reference: Option<&Program>, failure: &mut Failure) -> Self {
         let mut same = |seq: &Self| {
@@ -343,21 +344,14 @@ pub(super) fn run(
     let seed = e.seed;
     let ctor = |row| Seed::new(seed, row, "constructor").args(c, params);
     let mut witnesses = std::mem::take(&mut e.witnesses);
-    let initial = match witnesses
+    // An example may depend on a different ledger or mocks. Try it once in
+    // the generated environment, then sample nonempty, zero and other inputs.
+    let mut constructors = witnesses
         .remove("__constructor")
-        .map_or_else(|| ctor(1), Ok)
-    {
-        Ok(args) => args,
-        Err(msg) if reference.is_some() => {
-            return Err(format!(
-                "cannot compare reference without deployment inputs: {msg}"
-            ));
-        }
-        Err(msg) => {
-            e.unsupported.insert("__constructor".into(), msg);
-            return Ok(corpus);
-        }
-    };
+        .into_iter()
+        .map(Ok)
+        .chain([1, 0].into_iter().chain(2..).map(ctor));
+    let mut initial: Option<Vec<ScVal>> = None;
     let mut methods = vec![];
     for f in c
         .functions
@@ -437,10 +431,21 @@ pub(super) fn run(
                 ledger,
             });
         }
-        let init = if row >= BOUNDARIES && row % 4 == 0 {
-            ctor(row).unwrap_or_else(|_| initial.clone())
-        } else {
-            initial.clone()
+        let init = match &initial {
+            Some(args) if !boundary && row % 4 == 0 => ctor(row).unwrap_or_else(|_| args.clone()),
+            Some(args) => args.clone(),
+            None => match constructors.next().unwrap() {
+                Ok(args) => args,
+                Err(msg) if reference.is_some() => {
+                    return Err(format!(
+                        "cannot compare reference without deployment inputs: {msg}"
+                    ));
+                }
+                Err(msg) => {
+                    e.unsupported.insert("__constructor".into(), msg);
+                    return Ok(corpus);
+                }
+            },
         };
         // Reuse a prefix of a history that exposed a new success or rejection.
         // Keep a fresh suffix and occasionally change the last authorization.
@@ -449,7 +454,8 @@ pub(super) fn run(
             init,
             adversary,
         };
-        if !boundary && row % 2 == 1 && !interesting.is_empty() && seq.steps.len() > 1 {
+        let reused = !boundary && row % 2 == 1 && !interesting.is_empty() && seq.steps.len() > 1;
+        if reused {
             let random = Seed::new(seed, row, "feedback").bits();
             let prefix = &corpus[interesting[random[0] as usize % interesting.len()]].steps;
             let count = 1 + random[1] as usize % prefix.len().min(seq.steps.len() - 1);
@@ -461,7 +467,6 @@ pub(super) fn run(
             for step in &mut seq.steps[count..] {
                 step.ledger = step.ledger.saturating_add(base - 1);
             }
-            e.feedback_rows += 1;
         }
         let outcomes = |e: &Evidence| {
             e.coverage
@@ -470,7 +475,14 @@ pub(super) fn run(
                 .sum::<usize>()
         };
         let prior = outcomes(e);
-        if let Err(mut failure) = seq.check(s, &s.program, reference, e) {
+        let before = e.generated;
+        let result = seq.check(s, &s.program, reference, e);
+        // A rejected deployment leaves its entire method schedule unexecuted.
+        let ran_methods = e.generated > before;
+        if reused && ran_methods {
+            e.feedback_rows += 1;
+        }
+        if let Err(mut failure) = result {
             // A setup error (including a failed reference upload) provides no
             // failing observation for a generated test to reproduce.
             if failure.id.is_none() {
@@ -498,9 +510,12 @@ pub(super) fn run(
             }
             return Err(failure.message);
         }
+        if initial.is_none() && matches!(result, Ok(true)) {
+            initial = Some(seq.init.clone());
+        }
         // Only deep mode replays the full corpus on mutations. Other histories
         // are useful only as prefixes for later randomized sequences.
-        let feedback = mode != Mode::Quick && !seq.steps.is_empty() && outcomes(e) > prior;
+        let feedback = mode != Mode::Quick && ran_methods && outcomes(e) > prior;
         if feedback {
             interesting.push(corpus.len());
         }
@@ -516,8 +531,13 @@ pub(super) fn run(
 
 pub(super) fn replay(s: &Suite, p: &Program, corpus: &[Sequence], e: &mut Evidence) -> Result<()> {
     for seq in corpus {
+        // All authored examples have run. Only a native condition can take
+        // precedence over the first inferred failure now.
+        if e.inferred_failure().is_some() && !p.checks.has_native() {
+            break;
+        }
         seq.check(s, p, None, e)
-            .map_err(|failure| failure.message)?
+            .map_err(|failure| failure.message)?;
     }
     Ok(())
 }
@@ -539,7 +559,7 @@ fn examples_retain_the_first_success_per_method() {
         .into(),
     );
     let ast = input.parse(root).unwrap();
-    let (suite, _, ()) = Suite::compile(root, &input, ast, false, |_, _| ()).unwrap();
+    let (suite, _, ()) = Suite::compile(root, &input, ast, &Default::default(), |_, _| ()).unwrap();
     let mut e = Evidence::default();
     suite.examples(&mut e, None).unwrap();
     assert_eq!(e.witnesses.len(), 3);
@@ -549,11 +569,60 @@ fn examples_retain_the_first_success_per_method() {
 }
 
 #[test]
+fn mutation_corpus_keeps_each_deployment_attempt_and_reuses_the_first_success() {
+    let root = Path::new(".");
+    let input = syntax::SuiteSource::inline(
+        "contract Example {
+            errors { Bad = 1 }
+            init(n: u32) { check n == 4294967295 else Bad }
+            pub fn ping() {}
+        }"
+        .into(),
+    );
+    let ast = input.parse(root).unwrap();
+    let (suite, _, ()) = Suite::compile(root, &input, ast, &Default::default(), |_, _| ()).unwrap();
+    let evidence = || Evidence {
+        hash: digest(&suite.program.wasm),
+        cases: 4,
+        ..Default::default()
+    };
+    let mut e = evidence();
+    let corpus = run(&suite, Mode::Deep, None, &mut e).unwrap();
+    assert_eq!(corpus.len(), 4);
+    for (seq, n) in corpus.iter().zip([1, 0, u32::MAX, u32::MAX]) {
+        assert_eq!(seq.init, [ScVal::U32(n)]);
+    }
+    let mut replayed = evidence();
+    replay(&suite, &suite.program, &corpus, &mut replayed).unwrap();
+    assert_eq!((replayed.sequences, replayed.generated), (4, 2));
+}
+
+#[test]
+fn rejected_deployments_have_no_method_prefix_to_reuse() {
+    let root = Path::new(".");
+    let input = syntax::SuiteSource::inline(
+        "contract Example { init(x: u32) { check false else trap } pub fn ping() {} }".into(),
+    );
+    let ast = input.parse(root).unwrap();
+    let (suite, _, ()) = Suite::compile(root, &input, ast, &Default::default(), |_, _| ()).unwrap();
+    for (mode, retained) in [(Mode::Default, 0), (Mode::Deep, 10)] {
+        let mut e = Evidence {
+            hash: digest(&suite.program.wasm),
+            cases: 10,
+            ..Default::default()
+        };
+        let corpus = run(&suite, mode, None, &mut e).unwrap();
+        assert_eq!((e.sequences, e.generated, e.feedback_rows), (10, 0, 0));
+        assert_eq!(corpus.len(), retained);
+    }
+}
+
+#[test]
 fn only_mutations_retain_every_history() {
     let root = Path::new(".");
     let input = syntax::SuiteSource::inline("contract Example { pub fn ping() {} }".into());
     let ast = input.parse(root).unwrap();
-    let (suite, _, ()) = Suite::compile(root, &input, ast, false, |_, _| ()).unwrap();
+    let (suite, _, ()) = Suite::compile(root, &input, ast, &Default::default(), |_, _| ()).unwrap();
     for (mode, retained, feedback) in [
         (Mode::Quick, 0, 0),
         (Mode::Default, 1, 2),
@@ -583,7 +652,7 @@ fn seeded_history_reuses_a_prefix_and_replays_the_minimized_failure() {
     let root = Path::new(".");
     let input = syntax::SuiteSource::new(source.into(), None);
     let ast = input.parse(root).unwrap();
-    let (suite, _, ()) = Suite::compile(root, &input, ast, false, |_, _| ()).unwrap();
+    let (suite, _, ()) = Suite::compile(root, &input, ast, &Default::default(), |_, _| ()).unwrap();
     let generate = || {
         let mut evidence = Evidence {
             hash: digest(&suite.program.wasm),

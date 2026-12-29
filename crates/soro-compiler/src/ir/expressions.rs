@@ -45,6 +45,9 @@ impl Checker<'_> {
         let base = &args[0].ty;
         if let Some(item) = base.item() {
             self.effects.insert(Effect::Trap(Trap::Bounds));
+            if *item != Type::Val {
+                self.effects.insert(Effect::Trap(Trap::Decode));
+            }
             return Ok((Kind::Builtin(Op::Get), item.clone()));
         }
         if *base == Type::Bytes {
@@ -202,7 +205,7 @@ impl Checker<'_> {
         };
         // Imported bodies already passed this check in their defining
         // scope. Parent helpers cannot make those built-ins ambiguous.
-        if scope == CallScope::Local && matches!(kind, Builtin(_) | Construct | Project(_)) {
+        if scope == CallScope::Local && !matches!(kind, LocalCall(_)) {
             self.check_builtin_name(at, name, raw_args.len())?;
         }
         Ok(Expr::new(at, kind, t, args))
@@ -262,12 +265,16 @@ impl Checker<'_> {
                     match &f.output {
                         Type::Void => (TryCall(target_method), Type::Named(OUTCOME.into())),
                         t if t.is_integer() || matches!(t, Type::Address | Type::Bool) => {
+                            self.effects.insert(Effect::Trap(Trap::Decode));
                             (TryCall(target_method), f.output.clone().optional())
                         }
                         _ => return Err((at, "unsupported recoverable result type".into())),
                     }
                 } else {
                     self.effects.insert(Effect::Call(method.clone()));
+                    if f.output != Type::Val {
+                        self.effects.insert(Effect::Trap(Trap::Decode));
+                    }
                     (Call(target_method), f.output.clone())
                 }
             }
@@ -342,6 +349,9 @@ impl Checker<'_> {
             ExprKind::StorageRead { target, mode } => {
                 let target = self.read(target, at)?;
                 let inner = target.storage().1.ty.clone();
+                if inner != Type::Val {
+                    self.effects.insert(Effect::Trap(Trap::Decode));
+                }
                 args.push(target);
                 match mode {
                     ReadMode::Optional => {
@@ -562,8 +572,8 @@ impl Checker<'_> {
             Op::Hex
                 if let [
                     syntax::Expr {
-                        at: arg_at,
                         kind: ExprKind::Str(digits),
+                        ..
                     },
                 ] = a =>
             {
@@ -571,8 +581,7 @@ impl Checker<'_> {
                     return Err((at, "expected complete hexadecimal bytes".into()));
                 };
                 let ty = Type::Fixed(bytes.len() as u32);
-                args.push(Expr::new(*arg_at, Kind::Bytes(bytes), ty.clone(), vec![]));
-                ty
+                return Ok(Some((Kind::Bytes(bytes), ty)));
             }
             Op::Log if a.len() == 2 && matches!(a[0].kind, ExprKind::Str(_)) => {
                 args.push(self.typed(&mut a[0], &Type::String)?);
@@ -723,15 +732,24 @@ impl Checker<'_> {
         args: &mut Vec<Expr>,
     ) -> Result<Type> {
         use Kind::Callback;
-        // Give literals their callback context before checking the
-        // arguments. The full callback signature is still checked below.
-        if operation == Op::Fold
-            && let ExprKind::Ident(cb) = &a[2].kind
+        // The last callback is always the step, including for repeat_while.
+        // Use it for literal context, then check every callback below.
+        if let Some(syntax::Expr {
+            kind: ExprKind::Ident(cb),
+            ..
+        }) = a.last()
             && let Some(step) = self.c.functions.iter().find(|f| f.name == *cb)
-            && let [(.., acc), (.., item), _] = step.params.as_slice()
         {
-            context(&mut a[0], &item.clone().vector(), false);
-            context(&mut a[1], acc, false);
+            match (operation, step.params.as_slice()) {
+                (Op::Fold, [(_, acc), (_, item), _]) => {
+                    context(&mut a[0], &item.clone().vector(), LiteralContext::Contract);
+                    context(&mut a[1], acc, LiteralContext::Contract);
+                }
+                (Op::Repeat | Op::RepeatWhile | Op::BufferedRange, [(_, acc), _]) => {
+                    context(&mut a[1], acc, LiteralContext::Contract);
+                }
+                _ => (),
+            }
         }
         let vec = self.operand(&mut a[0], args)?;
         let index = Type::U32;
@@ -741,7 +759,11 @@ impl Checker<'_> {
         } else if vec == Type::Bytes {
             Some(&index)
         } else {
-            Some(vec.item().ok_or((at, "expected vector".into()))?)
+            let item = vec.item().ok_or((at, "expected vector".into()))?;
+            if *item != Type::Val {
+                self.effects.insert(Effect::Trap(Trap::Decode));
+            }
+            Some(item)
         };
         let acc = self.operand(&mut a[1], args)?;
         for (i, callback) in a.iter_mut().enumerate().skip(2) {

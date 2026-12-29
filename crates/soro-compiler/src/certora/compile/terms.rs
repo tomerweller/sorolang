@@ -28,7 +28,9 @@ impl RuleBuilder<'_> {
         let sort = val_sort(&st.ty)?;
         let key_locals = self.storage_indices(st, keys)?;
         let fallback = match default {
-            Some(Term::Literal(lit)) => Some(Self::encode_literal_val(lit, sort)?),
+            Some(Term::Literal(lit)) => {
+                Some(Self::encode_literal_val(lit, sort, self.imp.bounded_i128)?)
+            }
             Some(_) => return None,
             None => None,
         };
@@ -105,6 +107,8 @@ impl RuleBuilder<'_> {
                         let slot = self.read_slot(name, keys, default.as_deref(), pre)?;
                         self.snapshots.insert(key, slot);
                     }
+                } else if self.reads == ReadMode::PreState {
+                    self.initial_tags.insert((name.clone(), keys.clone()));
                 }
                 Some(())
             }
@@ -381,7 +385,7 @@ impl RuleBuilder<'_> {
             RuleValue::If(_, a, b) => self.immediate_i128(a) && self.immediate_i128(b),
             RuleValue::Expr(Term::Param(name)) => self.immediate_i128_param(name).is_some(),
             RuleValue::Expr(Term::Literal(n)) => {
-                Self::encode_literal_val(n, ValSort::I128).is_some()
+                Self::encode_literal_val(n, ValSort::I128, self.imp.bounded_i128).is_some()
             }
             _ => false,
         }
@@ -389,7 +393,7 @@ impl RuleBuilder<'_> {
 
     // Check each source obligation while collecting its pre-call snapshots.
     pub(super) fn prepare_term(&mut self, t: &Term) -> Result<(), &'static str> {
-        term_support(self.contract, t)?;
+        term_support(self.contract, t, self.imp.bounded_i128)?;
         self.capture_reads(t)
             .ok_or("cannot snapshot pre-state storage")
     }
@@ -423,6 +427,17 @@ impl RuleBuilder<'_> {
                 }
                 for k in keys.iter().chain(fallback.as_deref()) {
                     self.prepare_value(k)?;
+                }
+                if fallback.is_some()
+                    && let Some(indices) = keys
+                        .iter()
+                        .map(|key| match key {
+                            RuleValue::Expr(t) => Some(t.clone()),
+                            _ => None,
+                        })
+                        .collect::<Option<Vec<_>>>()
+                {
+                    self.initial_tags.insert((name.clone(), indices));
                 }
                 return Ok(());
             }

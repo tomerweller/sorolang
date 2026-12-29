@@ -399,7 +399,8 @@ impl Lower<'_> {
                 self.ops.push(Op::LocalCall(id.0 as u32));
                 return Ok(());
             }
-            Kind::Callback(_) | Kind::Arm { .. } | Kind::Bytes(_) | Kind::Read { .. } => {
+            Kind::Bytes(ref bytes) => self.byte_literal(crate::ir::Op::Hex, bytes),
+            Kind::Callback(_) | Kind::Arm { .. } | Kind::Read { .. } => {
                 unreachable!("non-value operand")
             }
             Kind::Checked(op) if matches!(e.ty, Type::U64 | Type::I64) => {
@@ -1008,14 +1009,9 @@ fn plan(c: &Contract) -> Result<(Plan, Option<Contract>)> {
         ops: &mut Operations,
         constructors: &mut BTreeMap<&'a str, usize>,
         records: &mut BTreeMap<String, usize>,
-        identities: &mut Vec<&'a Type>,
     ) {
-        use crate::ir::{Kind, Op as B};
+        use crate::ir::Kind;
         match e.kind {
-            Kind::Compare(_) | Kind::Builtin(B::In) => identities.push(&e.args[0].ty),
-            Kind::Builtin(B::IndexOf | B::Put | B::Erase | B::LookupOr) => {
-                identities.push(&e.args[1].ty)
-            }
             Kind::Construct if let Type::Named(name) = &e.ty => {
                 *constructors.entry(name).or_default() += 1;
             }
@@ -1040,7 +1036,7 @@ fn plan(c: &Contract) -> Result<(Plan, Option<Contract>)> {
             _ => {}
         }
         for arg in &e.args {
-            collect(arg, hot, ops, constructors, records, identities);
+            collect(arg, hot, ops, constructors, records);
         }
     }
     let mut arithmetic = Operations::default();
@@ -1048,7 +1044,6 @@ fn plan(c: &Contract) -> Result<(Plan, Option<Contract>)> {
     let mut records = BTreeMap::new();
     let mut specs = spec::definitions(c)?;
     let mut record_params = false;
-    let mut identities: Vec<_> = c.storage.values().flat_map(|s| &s.indices).collect();
     let hot = hot_functions(c);
     for (index, f) in c.functions.iter().enumerate() {
         if f.public {
@@ -1063,7 +1058,6 @@ fn plan(c: &Contract) -> Result<(Plan, Option<Contract>)> {
                 &mut arithmetic,
                 &mut constructors,
                 &mut records,
-                &mut identities,
             );
         }
     }
@@ -1074,21 +1068,8 @@ fn plan(c: &Contract) -> Result<(Plan, Option<Contract>)> {
             && constructors.get(name.as_str()).is_some_and(|&n| n >= 3)
     });
     // Host comparison and key lookup observe the entire encoded value.
-    // Propagate that requirement through named types, including recursive
-    // schemas. Every validation path must agree about the same record.
-    let mut exact_records = BTreeSet::new();
-    while let Some(ty) = identities.pop() {
-        identities.extend(ty.children());
-        if let Some(name) = ty.name()
-            && exact_records.insert(name.to_owned())
-        {
-            if let Some(fields) = c.record(ty) {
-                identities.extend(fields.iter().map(|(_, t)| t));
-            } else if let Some(schema) = c.schema(ty) {
-                identities.extend(schema.types());
-            }
-        }
-    }
+    // Every validation path shares the checked contract's classification.
+    let exact_records = c.exact_records().clone();
     let plan = Plan {
         exact_records,
         specs,

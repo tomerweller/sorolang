@@ -308,6 +308,179 @@ fn literals_and_contract_interop_are_not_implicit_functions() {
 }
 
 #[test]
+fn hex_literals_are_canonical_and_check_ambiguity() {
+    let source = r#"contract BytesLiteral {
+        pub fn run() -> Bytes2 { return hex("aB00") }
+    }"#;
+    assert_eq!(
+        compile(source).unwrap(),
+        compile(&source.replace("aB00", "ab00")).unwrap()
+    );
+    for bad in ["", "abc", "zz00"] {
+        assert!(
+            compile(&source.replace("aB00", bad))
+                .unwrap_err()
+                .contains("hexadecimal bytes")
+        );
+    }
+    let ambiguous = source.replace("pub fn", "fn hex(s: String) -> String { return s } pub fn");
+    assert!(
+        compile(&ambiguous)
+            .unwrap_err()
+            .contains("ambiguous builtin call")
+    );
+}
+
+#[test]
+fn casts_are_not_callable_builtins() {
+    for signature in soro::builtin_signatures() {
+        assert!(!matches!(
+            signature.as_str(),
+            "decode" | "fixed" | "value as T" | "data as Bytes32"
+        ));
+    }
+    let source = "contract Casts {
+        fn decode(v: Any) -> u32 { return v as u32 }
+        fn fixed(b: Bytes) -> Bytes2 { return b as Bytes2 }
+        pub fn run(v: Any, b: Bytes) -> (u32, Bytes2) { return (decode(v), fixed(b)) }
+    }";
+    compile(source).unwrap();
+    for name in ["decode", "fixed"] {
+        assert!(compile(&source.replace(&format!("fn {name}("), "fn other(")).is_err());
+    }
+}
+
+#[test]
+fn storage_names_must_be_readable_after_a_verb() {
+    for name in ["as", "in", "else", "threshold"] {
+        let source =
+            format!("contract C {{ instance {name}: u32 pub fn set() {{ write {name} = 1 }} }}");
+        assert!(
+            compile(&source)
+                .unwrap_err()
+                .contains("invalid storage name")
+        );
+    }
+    compile(
+        "contract C {
+        pub fn run(read: u32, exists: u32) -> bool {
+            let as = read as u64
+            let in = exists in [read]
+            return in && as == 1
+        }
+    }",
+    )
+    .unwrap();
+}
+
+#[test]
+fn storage_verbs_leave_auth_and_ttl_delimiters_for_the_statement() {
+    for verb in ["read", "exists"] {
+        let source = |value: &str| {
+            format!(
+                "contract C {{
+                instance minimum: u32 key 'threshold'
+                instance for: Address
+                pub fn approve({verb}: Address) {{ auth {value} for ({verb}) }}
+                pub fn renew({verb}: u32, limit: u32) {{
+                    let as = limit
+                    let in = limit
+                    extend instance to {value} threshold 1
+                    extend instance to 1 + {value} threshold limit
+                    extend instance to {value} threshold [1][0]
+                    extend instance to {value} threshold as
+                    extend instance to {value} threshold in
+                    extend instance to {value} threshold (read minimum ?? 0)
+                    extend instance to read minimum ?? 1 + {value} threshold [limit][0]
+                    extend instance to read minimum else trap threshold limit
+                    auth read for else trap for (limit)
+                }}
+            }}"
+            )
+        };
+        let explicit = source(&format!("({verb})"));
+        assert_eq!(compile(&source(verb)).unwrap(), compile(&explicit).unwrap());
+        compile(&format!(
+            "contract Local {{ pub fn renew({verb}: u32, threshold: u32) {{
+                extend instance to {verb} threshold threshold
+            }} }}"
+        ))
+        .unwrap();
+    }
+    compile(
+        "contract Indexed {
+            persistent limits[i: u32]: u32 key ['threshold', i]
+            pub fn renew(read: u32) {
+                extend instance to read limits[1] ?? 0 threshold read
+                extend instance to read threshold [read limits[1] ?? 0][0]
+            }
+        }",
+    )
+    .unwrap();
+}
+
+#[test]
+fn unit_inherits_any_context_only_in_contract_values() {
+    let source = "contract Values {
+        pub fn values(flag: bool, raw: Any) -> ([Any], Any, Any) {
+            return ([unit, raw], if flag { unit } else { raw }, unit)
+        }
+    }";
+    assert_eq!(
+        compile(source).unwrap(),
+        compile(&source.replace("unit", "interop::void_val()")).unwrap()
+    );
+    assert!(compile(&source.replace("[unit, raw]", "[unit, 1]")).is_err());
+    let suite = format!(
+        r#"{source}
+        test "host unit" {{
+            let empty: Any = unit
+            let items: [Any] = [unit, empty]
+            assert values(true, empty) == (items, unit, unit)
+        }}"#
+    );
+    assert_eq!(run_tests(&suite).unwrap(), 1);
+}
+
+#[test]
+fn iteration_uses_step_accumulator_context() {
+    for call in [
+        "fold([1], 0, add)",
+        "repeat(2, 0, step)",
+        "repeat_while(2, 0, keep, step)",
+        "buffered_range(2, 0, step)",
+    ] {
+        let source = format!(
+            "contract Iteration {{
+            fn step(n: i128, i: u32) -> i128 {{ return n + 1 }}
+            fn keep(n: i128, i: u32) -> bool {{ return n < 2 }}
+            fn add(n: i128, item: u32, i: u32) -> i128 {{ return n + item as i128 }}
+            pub fn run() -> i128 {{ return {call} }}
+        }}"
+        );
+        assert_eq!(
+            compile(&source).unwrap(),
+            compile(&source.replace(", 0,", ", 0i128,")).unwrap(),
+            "{call}"
+        );
+        assert!(
+            compile(&source.replace(", 0,", ", 0u32,")).is_err(),
+            "{call}"
+        );
+        assert!(compile(&source.replace(", 0,", ",")).is_err(), "{call}");
+        assert!(
+            compile(
+                &source
+                    .replace("n: i128, i: u32", "n: i128")
+                    .replace("item: u32, i: u32", "item: u32")
+            )
+            .is_err(),
+            "{call}"
+        );
+    }
+}
+
+#[test]
 fn deployment_reference_names_the_host_operation() {
     let names: Vec<_> = soro::builtin_signatures()
         .filter(|name| name.contains("deploy"))
@@ -893,6 +1066,30 @@ fn test_expressions_index_and_measure_like_contract_code() {
         let error = run_tests(&source.replace("rows[1] == 6", bad)).unwrap_err();
         assert!(error.contains(message), "{bad}: {error}");
     }
+}
+
+#[test]
+fn storage_defaults_distinguish_missing_keys_from_stored_none() {
+    let source = r#"contract Options {
+        persistent saved[k: u32]: u32? key ['saved', k]
+        instance first: u32?
+        pub view fn get(k: u32) -> u32? { return read saved[k] ?? some(9) }
+        pub fn clear() { write saved[0] = none; write first = none }
+    }
+    test "storage membership" {
+        assert get(0) == 9
+        assert (saved[0] ?? some(9)) == get(0)
+        assert (inspect(first) ?? 9) == 9
+        clear()
+        assert get(0) == unit
+        assert (saved[0] ?? some(9)) == get(0)
+        assert (require saved[0] else trap) == unit
+        assert (inspect(first) ?? (1 / 0)) == unit
+        assert (saved[1] ?? 9) == 9
+        setup saved[0] = some(3)
+        assert (saved[0] ?? 9) == 3
+    }"#;
+    run_tests(source).unwrap();
 }
 
 #[test]

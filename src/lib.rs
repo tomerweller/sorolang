@@ -37,5 +37,5 @@ pub use test_runner::verification;
 pub use test_runner::{run_named_tests, run_test_file, run_tests};
 
 pub(crate) use soro_compiler::{
-    Result, audit, backend, diagnostic, format_error, ir, modules, output, spec, syntax,
+    Result, audit, backend, diagnostic, ir, modules, output, spec, syntax,
 };

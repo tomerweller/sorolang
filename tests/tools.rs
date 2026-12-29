@@ -111,6 +111,119 @@ fn instance_ttl_is_a_catchable_storage_operation() {
 }
 
 #[test]
+fn instance_entry_ttl_uses_the_instance_lifetime() {
+    let source = r#"contract Live {
+        instance n: u32 key 'n'
+        init() { write n = 1; extend instance to 100 threshold 50 }
+        pub fn ping() {}
+    }
+    test "instance entry ttl" {
+        assert env::fails(env::ttl('Instance', 'n')) != unit
+        init()
+        assert env::ttl('Instance', 'n') == env::ttl()
+        assert env::ttl('Instance', 'n') > 0
+        assert env::fails(env::ttl('Instance', 'missing')) != unit
+    }"#;
+    assert_eq!(soro::run_tests(source).unwrap(), 1);
+}
+
+#[test]
+fn storage_inspection_does_not_restore_expired_entries() {
+    let source = r#"contract Probe {
+        persistent p: u32 key 'p'
+        instance n: u32 key 'n'
+        init() { write p = 1; write n = 1 }
+        pub fn ping() {}
+    }
+    test "expired inspection" {
+        ttl_limits(5, 5, 100)
+        ledger(1, 1u64)
+        init()
+        ledger(10, 10u64)
+        assert env::has('Persistent', 'p') == true
+        assert env::read('Persistent', 'p') == 1
+        assert inspect(p) == 1
+        assert env::entry_bytes('p') > 0
+        assert env::ttl('Persistent', 'p') == 0
+        assert env::ttl() == 0
+        assert env::ttl('Instance', 'n') == 0
+        ping()
+    }"#;
+    assert_eq!(soro::run_tests(source).unwrap(), 1);
+}
+
+#[test]
+fn setup_helpers_preserve_enforcing_authorization() {
+    use sha2::{Digest, Sha256};
+    use soroban_env_host::{
+        Host,
+        xdr::{
+            AccountId, ContractId, ContractIdPreimage, ContractIdPreimageFromAddress, Hash,
+            HashIdPreimage, HashIdPreimageContractId, InvokeContractArgs, Limits, PublicKey,
+            ScAddress, ScSymbol, ScVal, SorobanAddressCredentials, SorobanAuthorizationEntry,
+            SorobanAuthorizedFunction, SorobanAuthorizedInvocation, SorobanCredentials, Uint256,
+            WriteXdr,
+        },
+    };
+    let h = Host::test_host_with_recording_footprint();
+    let network_id = h.with_ledger_info(|li| Ok(li.network_id)).unwrap();
+    let mut salt = [0; 32];
+    salt[31] = 150;
+    let preimage = HashIdPreimage::ContractId(HashIdPreimageContractId {
+        network_id: Hash(network_id),
+        contract_id_preimage: ContractIdPreimage::Address(ContractIdPreimageFromAddress {
+            address: ScAddress::Account(AccountId(PublicKey::PublicKeyTypeEd25519(Uint256(
+                [0xff; 32],
+            )))),
+            salt: Uint256(salt),
+        }),
+    });
+    let digest: [u8; 32] = Sha256::digest(preimage.to_xdr(Limits::none()).unwrap()).into();
+    let contract = ScAddress::Contract(ContractId(Hash(digest)));
+    let mut owner_bytes = [0; 32];
+    owner_bytes[31] = 1;
+    let owner = ScAddress::Contract(ContractId(Hash(owner_bytes)));
+    let entry = SorobanAuthorizationEntry {
+        credentials: SorobanCredentials::Address(SorobanAddressCredentials {
+            address: owner,
+            nonce: 0,
+            signature_expiration_ledger: 100,
+            signature: ScVal::Void,
+        }),
+        root_invocation: SorobanAuthorizedInvocation {
+            function: SorobanAuthorizedFunction::ContractFn(InvokeContractArgs {
+                contract_address: contract,
+                function_name: ScSymbol("ping".as_bytes().try_into().unwrap()),
+                args: Default::default(),
+            }),
+            sub_invocations: Default::default(),
+        },
+    };
+    let auth = hex::encode(entry.to_xdr(Limits::none()).unwrap());
+    let source = format!(
+        r#"contract Guarded {{
+            instance owner: Address key 'o'
+            init(who: Address) {{ write owner = who }}
+            pub fn ping() {{ auth read owner else trap }}
+        }}
+        test "helpers preserve auth" {{
+            deploy(address(1), "tests/fixtures/approving_account.soro")
+            init(address(1))
+            auth_entries(hex("{auth}"))
+            assert env::has('Persistent', ['missing']) == false
+            env::store('Persistent', 'scratch', 1)
+            assert env::read('Persistent', 'scratch') == 1
+            assert env::ttl('Persistent', 'scratch') > 0
+            env::erase('Persistent', 'scratch')
+            _ = env::asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAJXFF")
+            env::adversary(env::address(8), 'noop')
+            assert ping() == unit
+        }}"#
+    );
+    assert_eq!(soro::run_tests(&source).unwrap(), 1);
+}
+
+#[test]
 fn failed_expectations_cannot_pass_as_contract_errors() {
     let src = include_str!("../examples/soroban-examples/counter/counter.soro");
     for check in [
@@ -199,6 +312,29 @@ fn line_comments_end_at_cr_lf_or_crlf() {
 }
 
 #[test]
+fn formatting_preserves_statement_and_call_boundaries_for_all_line_endings() {
+    let contract = "contract C { pub fn a(read: u32) -> u32 { let x = read\nreturn x } }";
+    let companion = "test \"call\" { let x = a(1)\nassert x == 1 }";
+    let split = "test \"split\" { assert a\n(1) == 1 }";
+    for ending in ["\n", "\r\n", "\r"] {
+        let lines = |s: &str| s.replace('\n', ending);
+        let source = lines(contract);
+        assert_eq!(
+            soro::compile(&source).unwrap(),
+            soro::compile(contract).unwrap()
+        );
+        for (test, valid) in [(companion, true), (split, false)] {
+            let original = lines(test);
+            let formatted = soro::format_source(&original).unwrap();
+            for text in [original, formatted] {
+                let result = soro::run_tests(&format!("{source}\n{text}"));
+                assert_eq!(result.is_ok(), valid, "{text:?}: {result:?}");
+            }
+        }
+    }
+}
+
+#[test]
 fn test_titles_reject_raw_controls() {
     for control in ['\x1b', '\x07', '\u{9b}', '\t'] {
         let src = format!(
@@ -255,7 +391,206 @@ fn test_runner_try_call_tuple_structs_and_resources() {
 }
 
 #[test]
+fn automatic_deployment_respects_installed_test_contracts_in_either_order() {
+    let src = r#"contract C { pub fn ping() -> bool { return true } }
+    test "selection before registration" {
+        target(address(1))
+        mock(self, 'ping', [], false)
+        assert ping() == false
+        target(address(2))
+        adversary(self, 'malformed')
+        assert try_call('ping') == false
+        reset()
+        target(address(1))
+        assert ping() == true
+    }
+    test "registration before selection" {
+        mock(address(1), 'ping', [], false)
+        adversary(address(2), 'malformed')
+        target(address(1))
+        assert ping() == false
+        target(address(2))
+        assert ping() == false
+    }"#;
+    assert_eq!(soro::run_tests(src).unwrap(), 2);
+}
+
+#[test]
+fn mock_and_adversary_registration_reject_occupied_addresses() {
+    let reject = |setup: &str, registration: &str| {
+        let src = format!(
+            r#"contract C {{ pub fn ping() -> bool {{ return true }} }}
+            test "occupied" {{
+                {setup}
+                {registration}
+                assert true
+            }}"#
+        );
+        let error = soro::run_tests(&src).unwrap_err();
+        assert!(
+            error.contains("contract address already occupied"),
+            "{src}: {error}"
+        );
+    };
+    let adversary = "adversary(id, 'malformed')";
+    for setup in [
+        "let id = self; init()",
+        "let id = address(1); init_at(id)",
+        "let id = address(1); adversary(id, 'noop')",
+        "let id = asset(hex(\"00000000\"))",
+    ] {
+        reject(setup, "mock(id, 'ping', [], false)");
+        reject(setup, adversary);
+    }
+    reject("let id = address(1); mock(id, 'ping', [], true)", adversary);
+}
+
+#[test]
+fn rejected_mock_registration_keeps_prior_claim_failures() {
+    let src = r#"contract C {
+        pub fn value() -> u32 { return 1 }
+        spec { value() { ensures result == 0 } }
+    }
+    test "occupied" {
+        assert value() == 1
+        mock(self, 'value', [], 0)
+    }"#;
+    let error = soro::run_tests(src).unwrap_err();
+    assert!(
+        error.contains("contract address already occupied"),
+        "{error}"
+    );
+    assert!(error.contains("violated ensures result == 0"), "{error}");
+}
+
+#[test]
+fn mock_expectations_append_before_and_after_the_queue_drains() {
+    let src = r#"contract C { pub fn ping() -> bool { return true } }
+    test "queue" {
+        mock(self, 'ping', [], false)
+        mock(self, 'ping', [], true)
+        assert !ping()
+        assert ping()
+        mock(self, 'ping', [], false)
+        assert !ping()
+    }"#;
+    assert_eq!(soro::run_tests(src).unwrap(), 1);
+}
+
+#[test]
+fn diagnostics_follow_the_last_invocation_across_uploads_and_resets() {
+    let src = r#"contract C {
+        pub fn ping() { log("hello", 2) }
+        pub fn reject() { check false else "rejected" }
+    }
+    test "diagnostics" {
+        debug()
+        init_at(address(7))
+        ping()
+        _ = wasm_hash("examples/tallies/tallies.soro")
+        assert logs() == [[self, ["hello", 2]]]
+        assert diagnostic("hello")
+        assert fails(reject()) != unit
+        _ = wasm_hash("examples/tallies/tallies.soro")
+        assert logs() == [[self, "rejected"]]
+        assert diagnostic("rejected") && !diagnostic("hello")
+        assert fails(init()) != unit
+        assert logs() == [] && !diagnostic("rejected")
+        ping()
+        assert diagnostic("hello")
+        reset()
+        assert logs() == [] && !diagnostic("hello")
+    }"#;
+    assert_eq!(soro::run_tests(src).unwrap(), 1);
+}
+
+#[test]
+fn failed_deployments_preserve_target_storage_and_ttls() {
+    let src = r#"contract C {
+        errors { Bad = 1 }
+        instance n: u32
+        persistent p: u32
+        init(x: u32) { write n = x; write p = x; check x > 0 else Bad }
+        pub fn read_both() -> u32 { return (read n ?? 0) + (read p ?? 0) }
+    }
+    test "duplicates" {
+        let root = self
+        let other = address(2)
+        init(3)
+        let duplicate = fails(init(4))
+        assert read_both() == 6
+        init_at(other, 7)
+        assert read_both() == 14
+        let state = observed('storage')
+        let code = observed('code')
+        assert fails(deploy(other, "self", 11)) == duplicate
+        assert fails(init(11)) == duplicate
+        assert read_both() == 14
+        assert observed('storage') == state
+        assert observed('code') == code
+        target(root)
+        assert fails(init_at(other, 11)) == duplicate
+        assert self == root && read_both() == 6
+        assert fails(init_at(address(3), 0)) != unit
+        assert self == root && read_both() == 6
+        init_at(address(3), 1)
+        assert read_both() == 2
+        target(address(4))
+        deploy(self, "self", 8)
+        assert read_both() == 16
+        assert fails(init_at(self, 1)) == duplicate
+        assert read_both() == 16
+    }"#;
+    assert_eq!(soro::run_tests(src).unwrap(), 1);
+}
+
+#[test]
+fn rejected_calls_restore_archived_entries_without_committing_writes_or_extensions() {
+    let src = r#"contract Archived {
+        errors { Bad = 4 }
+        persistent n: u32
+        instance x: u32
+        init() { write n = 2; write x = 1 }
+        pub fn change() {
+            write n = (read n ?? 0) + 1
+            write x = 3
+            extend n to 60 threshold 4
+            extend instance to 60 threshold 4
+            check false else Bad
+        }
+        pub fn get() -> u32 { return (read x ?? 0) + (read n ?? 0) }
+    }
+    test "shared code" {
+        ttl_limits(5, 5, 100)
+        ledger(1, 1u64)
+        init()
+        deploy(address(7), "self")
+        ledger(10, 10u64)
+        assert fails(change()) == error(4)
+        assert observed('before_code')[0] == [unit, 5]
+        assert observed('code')[0] == [unit, 14]
+        assert observed('before') != observed('storage')
+        assert ttl() == 4
+        assert ttl('Persistent', 'n') == 4
+        assert get() == 3
+    }
+    test "duplicate default deployment" {
+        ttl_limits(5, 5, 100)
+        ledger(1, 1u64)
+        init()
+        let duplicate = fails(init())
+        ledger(10, 10u64)
+        assert fails(init()) == duplicate
+        assert observed('before') != observed('storage')
+        assert ttl() == 4
+        assert get() == 3
+    }"#;
+    assert_eq!(soro::run_tests(src).unwrap(), 2);
+}
+
+#[test]
 fn dependency_paths_stay_within_the_project() {
+    use sha2::{Digest, Sha256};
     use std::fs;
 
     let root = std::env::temp_dir().join(format!("soro-dependency-{}", std::process::id()));
@@ -274,6 +609,37 @@ fn dependency_paths_stay_within_the_project() {
     )
     .unwrap();
     assert_eq!(soro::run_test_file(&main).unwrap(), 1);
+
+    let child = project.join("child");
+    fs::create_dir(&child).unwrap();
+    let source = "contract Child { use \"./part\" pub fn read_it() -> u32 { return value() } }";
+    fs::write(child.join("dep.soro"), source).unwrap();
+    fs::write(child.join("part.soro"), "fn value() -> u32 { return 42 }").unwrap();
+    fs::write(
+        child.join("soro.build.json"),
+        r#"{"linker_marker":["Child"]}"#,
+    )
+    .unwrap();
+    let dep = soro::Source::new(source, &child);
+    let hash = hex::encode(Sha256::digest(dep.compile().unwrap()));
+    fs::write(
+        &test,
+        format!(r#"test "hash" {{ assert wasm_hash("child/dep.soro") == hex("{hash}") }}"#),
+    )
+    .unwrap();
+    assert_eq!(soro::run_test_file(&main).unwrap(), 1);
+    fs::write(
+        child.join("part.soro"),
+        "fn value() -> u32 { return missing }",
+    )
+    .unwrap();
+    let diagnostic = dep.compile().unwrap_err();
+    assert!(diagnostic.contains("./part.soro:"), "{diagnostic}");
+    let err = soro::run_test_file(&main).unwrap_err();
+    assert!(
+        err.contains(&format!("child/dep.soro:{diagnostic}")),
+        "{err}"
+    );
 
     let outside = root.join("outside.soro");
     let cases = [

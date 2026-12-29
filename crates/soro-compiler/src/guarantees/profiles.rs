@@ -9,10 +9,13 @@ use crate::{
 pub(super) fn extract_policies(c: &Contract) -> Vec<PolicyGuarantee> {
     let mut out = vec![];
     for (key, chain) in &c.boundaries {
-        for (i, (path, rule)) in chain.iter().enumerate() {
+        let mut index = 0;
+        for (path, rule) in chain {
             let Some(check) = rule else {
                 continue;
             };
+            let guard_index = index;
+            index += 1;
             let pred = &c.functions[check.predicate.0].name;
             let display_pred = crate::modules::source_path(pred);
             let error_label = check.error.to_string();
@@ -23,7 +26,7 @@ pub(super) fn extract_policies(c: &Contract) -> Vec<PolicyGuarantee> {
                 display_pred,
                 negated: check.negated,
                 error_label,
-                index: i,
+                index: guard_index,
                 error_code: match check.error {
                     Failure::Contract { code, .. } => Some(code),
                     _ => None,

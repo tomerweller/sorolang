@@ -1,9 +1,10 @@
 //! The checked call graph supplies the conservative effect set. A separate,
 //! bounded traversal explains individual sites; it never certifies authority.
 use crate::{
-    ir::{Arithmetic, Effect, Expr, Func, Kind, LocalId, Op, Stmt, Type, Typed},
-    syntax::{StmtKind, StorageClass},
+    ir::{Arithmetic, Contract, Effect, Expr, Func, Kind, LocalId, Op, Stmt, Type, Typed},
+    syntax::{Schema, StmtKind, StorageClass},
 };
+use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fmt::Write,
@@ -16,6 +17,8 @@ struct Facts {
     unknown: bool,
 }
 type Value = (String, Facts);
+const MAX_LABEL: usize = 180;
+
 fn unknown() -> Value {
     (
         "?".into(),
@@ -68,6 +71,8 @@ fn footprint(ir: &Typed, f: &Func) -> String {
 #[derive(Default, Clone)]
 struct Context {
     vars: BTreeMap<LocalId, Value>,
+    // Different index expressions may alias, so version the entire field.
+    revisions: BTreeMap<String, usize>,
     match_depth: usize,
     auth: Vec<String>,
     invocation: BTreeSet<String>,
@@ -75,6 +80,22 @@ struct Context {
     loops: Vec<String>,
 }
 impl Context {
+    fn stored(&self, field: &str, path: &str) -> String {
+        match self.revisions.get(field) {
+            Some(version) => format!("stored({path})@{version}"),
+            None => format!("stored({path})"),
+        }
+    }
+
+    // Only possible writes escape a conditional path. Auth and checks must
+    // already hold on entry to be available after the branches rejoin.
+    fn merge_writes(&mut self, branch: Self) {
+        for (field, revision) in branch.revisions {
+            let current = self.revisions.entry(field).or_default();
+            *current = (*current).max(revision);
+        }
+    }
+
     fn authority(&self) -> String {
         if self.auth.is_empty() {
             "unknown (no preceding local auth established)".into()
@@ -91,6 +112,7 @@ struct Review<'a> {
     findings: BTreeSet<String>,
     budget: usize,
     counts: BTreeMap<&'static str, BTreeMap<String, usize>>,
+    sites: BTreeMap<String, usize>,
 }
 
 impl Review<'_> {
@@ -153,6 +175,16 @@ impl Review<'_> {
                     format!("check work per iteration and nesting: {bound}"),
                 );
             }
+            // Even the first callback we inspect can follow a previous
+            // iteration's write. Keep immutable values bound outside the loop.
+            for cb in &e.args[2..] {
+                let f = &self.ir.contract.functions[cb.callback().0];
+                for effect in &self.ir.effects[&f.name] {
+                    if let Effect::Write(field) | Effect::Delete(field) = effect {
+                        *ctx.revisions.entry(field.clone()).or_default() += 1;
+                    }
+                }
+            }
             for cb in &e.args[2..] {
                 let mut inner = ctx.clone();
                 inner.loops.push(bound.clone());
@@ -160,24 +192,40 @@ impl Review<'_> {
             }
             return unknown();
         }
-        let conditional = matches!(e.kind, Kind::Branch | Kind::Logic(_) | Kind::Match);
         let mut args = vec![];
         let mut facts = vec![];
+        let mut joined = None;
         for (index, arg) in e.args.iter().enumerate() {
-            // A fallback runs only on a miss. Visit its sites without
-            // crediting its permissions or checks to the continuation.
-            let (label, info) = if conditional
-                || matches!(
-                    (&e.kind, index),
-                    (Kind::Default | Kind::Builtin(Op::OrElse), 1)
-                        | (Kind::Builtin(Op::LookupOr), 2)
-                ) {
-                self.expr(arg, &mut ctx.clone())
+            // Conditions, scrutinees and left operands always run. Visit
+            // conditional sites without carrying their checks past the choice.
+            let conditional = match e.kind {
+                Kind::Branch | Kind::Logic(_) | Kind::Match => index > 0,
+                Kind::Default | Kind::Builtin(Op::OrElse) => index == 1,
+                Kind::Builtin(Op::LookupOr) => index == 2,
+                _ => false,
+            };
+            let (label, info) = if conditional {
+                let mut arm = ctx.clone();
+                let value = self.expr(arg, &mut arm);
+                joined.get_or_insert_with(|| ctx.clone()).merge_writes(arm);
+                value
             } else {
                 self.expr(arg, ctx)
             };
             args.push(label);
             facts.push(info);
+        }
+        if let Some(next) = joined {
+            *ctx = next;
+        }
+        // Map keys are observable, including on records used in raw events.
+        // Match each value to the same checked field as the WASM encoder.
+        if e.kind == Kind::Construct
+            && let Some(fields) = self.ir.contract.record(&e.ty)
+        {
+            for ((key, _), value) in fields.iter().zip(&mut args) {
+                *value = format!("{key}: {value}");
+            }
         }
         let joined = args.join(", ");
         let result = match e.kind {
@@ -186,12 +234,22 @@ impl Review<'_> {
                 format!("{v}{}", e.ty)
             }
             Kind::Literal(ref v) => v.to_string(),
-            Kind::Bytes(ref bytes) => format!("\"{}\"", hex::encode(bytes)),
-            Kind::Read { ref slot, .. } => {
+            // Bound the quoted argument before allocating its hex encoding.
+            Kind::Bytes(ref bytes) if bytes.len() > (MAX_LABEL - 2) / 2 => {
+                return (
+                    "hex(?)".into(),
+                    Facts {
+                        unknown: true,
+                        number: None,
+                    },
+                );
+            }
+            Kind::Bytes(ref bytes) => format!("hex(\"{}\")", hex::encode(bytes)),
+            Kind::Read { ref name, ref slot } => {
                 self.count("reads", ctx);
                 let path = site(&slot.path, &args);
                 self.note(format!("read {path}"));
-                format!("stored({path})")
+                ctx.stored(name, &path)
             }
             Kind::Project(index) => format!("get({joined}, {index})"),
             Kind::Field(index) => format!(
@@ -224,9 +282,8 @@ impl Review<'_> {
                     .collect();
                 let value = self.walk(f, &mut local);
                 // A loop callback may run zero times.
-                if matches!(e.kind, Kind::LocalCall(_))
-                    && !f.body.iter().any(|s| matches!(s.kind, StmtKind::If { .. }))
-                {
+                if matches!(e.kind, Kind::LocalCall(_)) {
+                    ctx.revisions = local.revisions;
                     ctx.auth = local.auth;
                     ctx.invocation = local.invocation;
                     ctx.checks = local.checks;
@@ -270,7 +327,17 @@ impl Review<'_> {
                         "check caller control of the debited address and spender allowance",
                     );
                 }
-                "external_result".into()
+                let call = format!("{mode} {op} {target} ({})", args[1..].join(", "));
+                let digest = Sha256::digest(call.as_bytes());
+                let hash = u64::from_be_bytes(digest[..8].try_into().unwrap());
+                let seen = self.sites.entry(call).or_default();
+                *seen += 1;
+                let occurrence = *seen;
+                if occurrence == 1 {
+                    format!("external_result#{hash:016x}")
+                } else {
+                    format!("external_result#{hash:016x}:{occurrence}")
+                }
             }
             Kind::Builtin(Op::Upgrade) => {
                 self.note(format!("upgrade {joined} after {}", ctx.authority()));
@@ -315,14 +382,22 @@ impl Review<'_> {
             Kind::Construct if matches!(e.ty, Type::Tuple(_)) => {
                 format!("tuple:({joined})")
             }
-            Kind::Construct => format!("{}({joined})", e.ty),
+            Kind::Construct => {
+                let name = e.ty.name().unwrap();
+                if let Some(event) = name.strip_prefix("$event_") {
+                    // An event payload is only used at this emit site. Keep all
+                    // keys even when the individually bounded values add up.
+                    return (format!("{event}({joined})"), Facts::default());
+                }
+                format!("{name}({joined})")
+            }
             Kind::Variant(ref label) => format!("{}.{}({joined})", e.ty, label.name()),
             Kind::Branch => format!("if:({joined})"),
             Kind::Match => format!("match:({joined})"),
             Kind::Default => format!("read-default:({joined})"),
             Kind::Arm { .. } => unreachable!(),
         };
-        if result.len() > 180 {
+        if result.len() > MAX_LABEL {
             unknown()
         } else {
             (
@@ -342,15 +417,26 @@ impl Review<'_> {
     }
 
     fn walk(&mut self, f: &Func, ctx: &mut Context) -> Value {
-        self.block(&f.body, ctx)
-            .unwrap_or_else(|| ("unit".into(), Facts::default()))
+        let mut early = None;
+        let result = self.block(&f.body, ctx, &mut early);
+        if let Some(mut prefix) = early {
+            // A caller sees writes from every possible return, but can
+            // rely only on the checks before the first conditional return.
+            prefix.merge_writes(std::mem::take(ctx));
+            *ctx = prefix;
+            unknown()
+        } else {
+            result.unwrap_or_else(|| ("unit".into(), Facts::default()))
+        }
     }
 
-    // A return on any conditional path makes the overall result unknown.
-    fn block(&mut self, body: &[Stmt], ctx: &mut Context) -> Option<Value> {
+    fn block(
+        &mut self,
+        body: &[Stmt],
+        ctx: &mut Context,
+        early: &mut Option<Context>,
+    ) -> Option<Value> {
         use StmtKind::*;
-        let mut result = None;
-        let mut branch_return = false;
         for s in body {
             if self.budget == 0 {
                 return Some(unknown());
@@ -363,16 +449,31 @@ impl Review<'_> {
                     else_body,
                     ..
                 } => {
-                    branch_return |= self.block(then_body, &mut ctx.clone()).is_some();
-                    if let Some(otherwise) = else_body {
-                        branch_return |= self.block(otherwise, &mut ctx.clone()).is_some();
+                    let mut next = ctx.clone();
+                    let mut falls_through = else_body.is_none();
+                    for body in std::iter::once(then_body).chain(else_body) {
+                        let mut arm = ctx.clone();
+                        let mut exits = None;
+                        if self.block(body, &mut arm, &mut exits).is_some() {
+                            exits.get_or_insert_with(|| ctx.clone()).merge_writes(arm);
+                        } else {
+                            falls_through = true;
+                            next.merge_writes(arm);
+                        }
+                        if let Some(exit) = exits {
+                            early.get_or_insert_with(|| ctx.clone()).merge_writes(exit);
+                        }
                     }
+                    if !falls_through {
+                        return Some(unknown());
+                    }
+                    *ctx = next;
                 }
                 Let { .. } => {
                     ctx.vars
                         .insert(LocalId(ctx.vars.len()), (a[0].clone(), facts[0]));
                 }
-                Return(_) => result = Some((a[0].clone(), facts[0])),
+                Return(_) => return Some((a[0].clone(), facts[0])),
                 Check { .. } => {
                     if ctx.checks.len() < 12 {
                         ctx.checks.push(a[0].clone());
@@ -461,7 +562,7 @@ impl Review<'_> {
                         )
                     {
                         if facts[..keys.len()].iter().any(|f| f.unknown)
-                            || !ctx.invocation.contains(&format!("stored({path})"))
+                            || !ctx.invocation.contains(&ctx.stored(&target.name, &path))
                         {
                             self.review(
                                 "admin-authority",
@@ -482,6 +583,7 @@ impl Review<'_> {
                             );
                         }
                     }
+                    *ctx.revisions.entry(target.name.clone()).or_default() += 1;
                 }
                 Extend { target, keys, .. } => {
                     let n = target.as_ref().map_or("instance", |t| t.slot.path.as_str());
@@ -510,11 +612,7 @@ impl Review<'_> {
                 Do(_) | Discard(_) => (),
             }
         }
-        if branch_return {
-            Some(unknown())
-        } else {
-            result
-        }
+        None
     }
 }
 
@@ -526,6 +624,7 @@ fn inspect<'a>(ir: &'a Typed, f: &'a Func) -> Review<'a> {
         findings: BTreeSet::new(),
         budget: 32768,
         counts: BTreeMap::new(),
+        sites: BTreeMap::new(),
     };
     let mut ctx = Context {
         vars: f
@@ -610,6 +709,48 @@ fn inspect<'a>(ir: &'a Typed, f: &'a Func) -> Review<'a> {
     review
 }
 
+fn type_list(types: &[Type]) -> String {
+    types
+        .iter()
+        .map(Type::to_string)
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+fn declaration(c: &Contract, name: &str) -> String {
+    if let Some(fields) = c.records.get(name) {
+        let fields = fields
+            .iter()
+            .map(|(field, ty)| format!("{field}: {ty}"))
+            .collect::<Vec<_>>();
+        return format!("struct {name} {{ {} }}", fields.join(", "));
+    }
+    match c.schemas.get(name) {
+        Some(Schema::Tuple(types)) => format!("struct {name}({})", type_list(types)),
+        Some(Schema::Union(cases)) => {
+            let tags = cases
+                .iter()
+                .map(|(tag, types)| {
+                    if types.is_empty() {
+                        tag.clone()
+                    } else {
+                        format!("{tag}({})", type_list(types))
+                    }
+                })
+                .collect::<Vec<_>>();
+            format!("union {name} {{ {} }}", tags.join(", "))
+        }
+        Some(Schema::Numeric(cases)) => {
+            let tags = cases
+                .iter()
+                .map(|(tag, value)| format!("{tag} = {value}"))
+                .collect::<Vec<_>>();
+            format!("enum {name}: u32 {{ {} }}", tags.join(", "))
+        }
+        None => format!("enum {name} {{ {} }}", c.enums[name].join(", ")),
+    }
+}
+
 pub fn report(ir: &Typed, sources: &crate::diagnostic::SourceMap) -> (String, String) {
     let mut out = format!(
         "{} — static review, not proofs. Sites may be conditional; ? means unknown.\n",
@@ -617,7 +758,7 @@ pub fn report(ir: &Typed, sources: &crate::diagnostic::SourceMap) -> (String, St
     );
     // Both lock checks compare the entire snapshot. Bump the header when
     // effect semantics change: an old body can match after a read disappears.
-    let mut baseline = format!("// soro-audit-lock v3\naudit {} {{\n", ir.contract.name);
+    let mut baseline = format!("// soro-audit-lock v4\naudit {} {{\n", ir.contract.name);
     for (key, chain) in &ir.contract.boundaries {
         for (path, rule) in chain {
             let status = if !ir.effects.contains_key(key) {
@@ -631,7 +772,10 @@ pub fn report(ir: &Typed, sources: &crate::diagnostic::SourceMap) -> (String, St
             writeln!(baseline, "    policy {path} {status}").unwrap();
         }
     }
+    let mut storage_types = vec![];
     for (n, st) in &ir.contract.storage {
+        storage_types.extend(&st.indices);
+        storage_types.push(&st.ty);
         let mut writers = vec![];
         let mut renewed = false;
         let write = Effect::Write(n.clone());
@@ -657,11 +801,7 @@ pub fn report(ir: &Typed, sources: &crate::diagnostic::SourceMap) -> (String, St
             baseline,
             "    {class} {}[{}]: {} key {:?}",
             st.path,
-            st.indices
-                .iter()
-                .map(Type::to_string)
-                .collect::<Vec<_>>()
-                .join(", "),
+            type_list(&st.indices),
             st.ty,
             st.key.lock_name()
         )
@@ -686,6 +826,14 @@ pub fn report(ir: &Typed, sources: &crate::diagnostic::SourceMap) -> (String, St
                 "  review lifetime: check external renewal, restoration or intended expiry"
             )
             .unwrap();
+        }
+    }
+    for name in ir.contract.named_types(storage_types, true) {
+        writeln!(baseline, "    {}", declaration(&ir.contract, name)).unwrap();
+    }
+    for name in ir.contract.exact_records() {
+        if ir.contract.records.contains_key(name) {
+            writeln!(baseline, "    exact {name}").unwrap();
         }
     }
     for f in ir.contract.functions.iter().filter(|f| f.public) {

@@ -207,10 +207,10 @@ impl Journal {
             .iter()
             .map(|(a, inv)| [xdr(a), xdr(inv)])
             .collect::<Vec<_>>();
-        let diagnostics = raw
+        let diagnostics = host
             .diagnostics
             .iter()
-            .map(|(e, failed)| json!({"event": xdr(e), "failed": failed}))
+            .map(|e| json!({"event": xdr(&e.event), "failed": e.failed_call}))
             .collect::<Vec<_>>();
         let frames = c
             .nested

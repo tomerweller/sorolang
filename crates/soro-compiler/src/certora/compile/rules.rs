@@ -16,7 +16,6 @@ use crate::{
     syntax::{BinaryOp, RuleGoal, RuleStep},
 };
 use soroban_env_common::Tag;
-use std::collections::BTreeMap;
 use wasm_encoder::{BlockType, Function, Instruction as I, ValType};
 
 impl RuleBuilder<'_> {
@@ -227,13 +226,13 @@ impl BundleContext<'_> {
         let indices = self.fn_index;
         let mut rb = self.builder();
         let satisfy = rb.imp.satisfy_fn.ok_or("missing satisfy import")?;
-        let mut raw = vec![];
-        for (_, ty) in &rule.params {
-            raw.push(rb.add_param(param_wasm_type(ty).ok_or(WIDE_ABI)?));
+        // Scalar symbolic bindings are independent WASM inputs. Bind them
+        // before the first call so later calls can use them as ledger keys.
+        // The specification checker enforces declaration order and uniqueness.
+        let mut inputs = vec![];
+        for (name, ty) in &rule.params {
+            inputs.push((name, ty, rb.add_param(param_wasm_type(ty).ok_or(WIDE_ABI)?)));
         }
-        // Independent WASM inputs are symbolic. Allocate all parameters before
-        // locals, but expose each fresh binding only at its declaration.
-        let mut fresh = BTreeMap::new();
         for step in &rule.steps {
             if let RuleStep::Symbolic { name, ty } = step
                 && !rb.imp.symbolic_objects.contains_key(ty)
@@ -241,10 +240,10 @@ impl BundleContext<'_> {
                 let wasm = param_wasm_type(ty).ok_or_else(|| {
                     format!("unsupported symbolic input type {ty}; use a host test")
                 })?;
-                fresh.insert(name, rb.add_param(wasm));
+                inputs.push((name, ty, rb.add_param(wasm)));
             }
         }
-        for ((name, ty), arg) in rule.params.iter().zip(raw) {
+        for (name, ty, arg) in inputs {
             rb.bind_param(name, ty, arg)
                 .ok_or("unsupported rule parameter")?;
         }
@@ -283,7 +282,6 @@ impl BundleContext<'_> {
         if let RuleGoal::Assert(t) | RuleGoal::Satisfy(t) = &rule.goal {
             rb.prepare_term(t)?;
         }
-        rb.reads = ReadMode::PreState;
         for (idx, step) in rule.steps.iter().enumerate() {
             let (method, args, binding) = match step {
                 RuleStep::Symbolic { name, ty } => {
@@ -291,9 +289,6 @@ impl BundleContext<'_> {
                         let local = rb.local(ValType::I64);
                         rb.seq(&[I::Call(import), I::LocalSet(local)]);
                         rb.param_vals.insert(name.clone(), (local, ty.clone()));
-                    } else {
-                        rb.bind_param(name, ty, fresh[name])
-                            .ok_or("unsupported symbolic input")?;
                     }
                     continue;
                 }
@@ -307,6 +302,9 @@ impl BundleContext<'_> {
                     continue;
                 }
                 RuleStep::Let { name, ty, value } => {
+                    if rb.param_vals.contains_key(name) {
+                        continue; // Already bound as a known initial ledger key.
+                    }
                     let local = rb
                         .checked_value(value, ty, witness)
                         .map_err(|why| format!("let {name}: {why}"))?;
@@ -342,6 +340,8 @@ impl BundleContext<'_> {
                         .map_err(|why| format!("argument `{name}` of {method}: {why}"))
                 })
                 .collect::<Result<Vec<_>, _>>()?;
+            rb.begin_calls(method, &inputs, &rule.steps[idx + 1..])
+                .ok_or("cannot constrain initial storage tags")?;
             // For rejection, prove the prefix succeeds and reaches the attempted call.
             if witness && matches!(rule.goal, RuleGoal::Reject) && idx + 1 == rule.steps.len() {
                 break;
@@ -355,7 +355,6 @@ impl BundleContext<'_> {
                 I::Call(*indices.get(method).ok_or("missing rule export")?),
                 I::LocalSet(result),
             ]);
-            rb.reads = ReadMode::PostState;
             if let Some(name) = binding {
                 rb.call_results.insert(result);
                 rb.param_vals.insert(name.clone(), (result, output.clone()));
@@ -600,6 +599,7 @@ impl BundleContext<'_> {
         }
 
         // 5. Call the contract entry point.
+        rb.begin_calls(method_name, &call_args, &[])?;
         for &arg in &call_args {
             rb.emit(I::LocalGet(arg));
         }
@@ -850,6 +850,7 @@ impl BundleContext<'_> {
         rb.emit_checks(false);
         rb.assume_i32();
 
+        rb.begin_calls(method_name, &call_args, &[])?;
         for arg in call_args {
             rb.emit(I::LocalGet(arg));
         }

@@ -14,6 +14,14 @@ import status
 import suites
 
 
+def libtest(*names, captured="", filtered=0):
+    rows = "".join(f"test {name} ... ok\n" for name in names)
+    if captured:
+        rows += f"\nsuccesses:\n{captured}\n"
+    return (f"running {len(names)} tests\n{rows}\ntest result: ok. {len(names)} passed; "
+            f"0 failed; 0 ignored; 0 measured; {filtered} filtered out; finished in 0.01s\n")
+
+
 class JournalIsolation(unittest.TestCase):
     def test_only_existing_evidence_is_published_on_failure(self):
         root = Path(self.enterContext(TemporaryDirectory()))
@@ -36,24 +44,60 @@ class JournalIsolation(unittest.TestCase):
 
     @patch("suites.subprocess.run")
     def test_passed_tests_exclude_captured_output_in_every_binary(self, cargo):
-        output = ("running 1 test\ntest first ... ok\n\nsuccesses:\ntest fake ... ok\n"
-                  "test result: ok. 1 passed; 0 failed;\n\nrunning 1 test\ntest second ... ok\n"
-                  "\nsuccesses:\ntest other ... ok\ntest result: ok. 1 passed; 0 failed;\n")
+        args = ("--test", "a", "--test", "b", "--", "--show-output")
+        output = (libtest("first", captured="test fake ... ok") +
+                  libtest("second", captured="test other ... ok"))
         cargo.return_value = subprocess.CompletedProcess([], 0, output)
-        self.assertEqual(suites.run_tests(["first", "second"], "--", "--show-output"), ["first", "second"])
+        self.assertEqual(suites.run_tests(["first", "second"], *args), ["first", "second"])
         for wrong in (["first"], ["first", "fake"], ["first", "second", "other"]):
             with self.assertRaisesRegex(ValueError, "expected tests"):
-                suites.run_tests(wrong, "--", "--show-output")
+                suites.run_tests(wrong, *args)
+        for bad in [output + libtest(), libtest("first", "second"),
+                    output.replace("test first ... ok", ""), libtest("first") * 2]:
+            cargo.return_value = subprocess.CompletedProcess([], 0, bad)
+            with self.assertRaises(ValueError):
+                suites.run_tests(["first", "second"], *args)
 
-    def test_graphs_require_both_tests_even_when_cargo_succeeds(self):
-        role = "test children::paired_child_roles ... ok\n"
-        swap = "test children::sibling::paired_sdk_sibling ... ok\n"
-        with patch.dict(os.environ, SORO_METER_CASE="governor_"), patch("suites.subprocess.run") as cargo:
-            for output in ("", role, swap, role + role, role + "\nsuccesses:\n" + swap):
+    @patch("suites.subprocess.run")
+    def test_only_explicit_selections_allow_filtered_tests(self, cargo):
+        output = libtest("first", filtered=2)
+        cargo.return_value = subprocess.CompletedProcess([], 0, output)
+        for args in [(), ("--include-ignored",), ("--exact", "--include-ignored")]:
+            with self.assertRaises(ValueError):
+                suites.run_tests(["first"], "--test", "a", "--", *args)
+        suites.run_tests(["first"], "--test", "a", "--", "--ignored")
+        cargo.return_value = subprocess.CompletedProcess([], 0, output + libtest(filtered=3))
+        suites.run_tests(["first"], "--test", "a", "--test", "b", "--", "--include-ignored", "--exact", "first")
+        for bad in [output.replace("0 ignored", "1 ignored"), output.replace("0 measured", "1 measured"),
+                    output.replace("0 failed", "1 failed"), output.replace("running 1", "running 2"),
+                    output.split("test result:")[0], libtest("first", "first")]:
+            cargo.return_value = subprocess.CompletedProcess([], 0, bad)
+            with self.assertRaises(ValueError):
+                suites.run_tests(["first"], "--test", "a", "--", "--ignored")
+
+    def test_matched_requires_each_replay_and_votes(self):
+        tests = ["abi::metadata::matched_stellar_metadata", "abi::metadata::matched_oz_metadata",
+                 "abi::metadata::matched_votes_metadata"]
+        with patch("suites.subprocess.run") as cargo:
+            for missing in tests:
+                output = libtest(*(name for name in tests if name != missing))
                 cargo.return_value = subprocess.CompletedProcess([], 0, output)
                 with self.assertRaisesRegex(ValueError, "expected tests"):
+                    suites.check("matched")
+            cargo.return_value = subprocess.CompletedProcess([], 0, libtest(*tests))
+            suites.check("matched")
+            self.assertEqual(cargo.call_args.args[0][-3:], tests)
+
+    def test_graphs_require_both_tests_even_when_cargo_succeeds(self):
+        role = "children::paired_child_roles"
+        swap = "children::sibling::paired_sdk_sibling"
+        with patch.dict(os.environ, SORO_METER_CASE="governor_"), patch("suites.subprocess.run") as cargo:
+            for output in ("", libtest(role), libtest(swap), libtest(role, role),
+                           libtest(role, captured=f"test {swap} ... ok")):
+                cargo.return_value = subprocess.CompletedProcess([], 0, output)
+                with self.assertRaises(ValueError):
                     suites.check("graphs")
-            cargo.return_value = subprocess.CompletedProcess([], 0, role + swap)
+            cargo.return_value = subprocess.CompletedProcess([], 0, libtest(role, swap))
             suites.check("graphs")
             self.assertNotIn("SORO_METER_CASE", cargo.call_args.kwargs["env"])
             self.assertIn("--show-output", cargo.call_args.args[0])
@@ -62,7 +106,7 @@ class JournalIsolation(unittest.TestCase):
         flags = dict(SORO_METER_CASE="governor_", SORO_METER_LOCAL="local::test", SORO_METER_EVIDENCE="unrelated")
         with TemporaryDirectory() as folder, patch("suites.ROOT", Path(folder)), \
                 patch.dict(os.environ, flags, GITHUB_OUTPUT=""), patch("suites.subprocess.run") as cargo:
-            cargo.return_value = subprocess.CompletedProcess([], 0, "test paired_invocations ... ok\n")
+            cargo.return_value = subprocess.CompletedProcess([], 0, libtest("paired_invocations"))
             path = suites.native_journal()
             env = cargo.call_args.kwargs["env"]
             self.assertEqual({k: env[k] for k in flags if k in env}, {"SORO_METER_EVIDENCE": str(path)})
@@ -71,7 +115,7 @@ class JournalIsolation(unittest.TestCase):
     def test_prebuilt_runner_requires_the_selected_test_in_its_own_workspace(self):
         with patch.dict(os.environ, SORO_METER_CASE="stale"), patch("suites.subprocess.run") as run:
             work, runner = Path("workspace"), Path("/bin/runner")
-            run.return_value = subprocess.CompletedProcess([], 0, "test paired_invocations ... ok\n")
+            run.return_value = subprocess.CompletedProcess([], 0, libtest("paired_invocations"))
             with self.assertRaisesRegex(ValueError, "expected tests"):
                 suites.run_meter("book", runner=runner, cwd=work, test="protocol_invocations")
             self.assertNotIn("SORO_METER_CASE", run.call_args.kwargs["env"])
@@ -91,7 +135,7 @@ class JournalIsolation(unittest.TestCase):
                 patch("suites.read_runs", return_value=[object()]) as check, patch("suites.report"):
             total = len(suites.SUPPLEMENTAL)
             cargo.side_effect = [subprocess.CompletedProcess([], 0, "")] + [
-                subprocess.CompletedProcess([], 0, "test paired_invocations ... ok\n")] * (total - 1)
+                subprocess.CompletedProcess([], 0, libtest("paired_invocations"))] * (total - 1)
             with self.assertRaises(ExceptionGroup) as failure:
                 suites.check("supplemental")
             self.assertEqual(len(failure.exception.exceptions), 1)
@@ -128,7 +172,7 @@ class JournalIsolation(unittest.TestCase):
                         second = invoke()
                         self.assertEqual(list(records(second)), [{"sequence": 0}])
                     test = "paired_invocations" if suite == "native" else "example"
-                    return subprocess.CompletedProcess(cmd, 0, f"test {test} ... ok\n")
+                    return subprocess.CompletedProcess(cmd, 0, libtest(test))
 
                 with patch("suites.ROOT", root), patch("suites.subprocess.run", cargo), \
                         patch.dict(os.environ, GITHUB_OUTPUT=str(output)):
@@ -162,7 +206,7 @@ class ReplayArtifacts(unittest.TestCase):
                 patch("status.ensure_source", return_value=Path("sdk")), \
                 patch("status.matched_sources", return_value=pairs), \
                 patch.object(contracts, "add", side_effect=[SystemExit("digest"), None, ValueError("length")]) as add, \
-                self.assertRaises(BaseExceptionGroup) as failure:
+                self.assertRaises(ExceptionGroup) as failure:
             contracts.replay("run", "stellar")
         self.assertEqual([call.args[0] for call in add.call_args_list], ["a", "b", "c"])
         self.assertEqual([str(e) for e in failure.exception.exceptions],
@@ -214,9 +258,18 @@ class BenchmarkReports(unittest.TestCase):
         self.assertEqual(failure.exception.exceptions, (self.native.side_effect, self.blend.side_effect))
         self.write.assert_not_called()
 
+    def test_failed_build_cannot_reuse_cached_blend_references(self):
+        with patch.dict(os.environ, SORO_BUILDS=""), self.assertRaises(ExceptionGroup) as failure:
+            status.snapshots("run")
+        error, = failure.exception.exceptions
+        self.assertIn("missing Blend reference build", str(error))
+        self.native.assert_called_once()
+        self.blend.assert_not_called()
+        self.write.assert_not_called()
+
     def test_replay_failure_does_not_block_other_checks(self):
         self.replay.side_effect = [SystemExit("wrong WASM"), None]
-        with self.assertRaises(BaseExceptionGroup) as failure:
+        with self.assertRaises(ExceptionGroup) as failure:
             status.snapshots("run")
         self.assertEqual(str(failure.exception.exceptions[0]), "wrong WASM")
         self.assertEqual([call.args[2] for call in self.replay.call_args_list], list(status.REPOS))
@@ -342,13 +395,13 @@ class CostGates(unittest.TestCase):
         trace = dict(kind="trace", method="submit", ok=False, cpu=10, memory=10)
         call = dict(kind="call", scenario="pool", input="c"*64, soro=[1]*16, sdk=[10]*16)
         rows = [self.artifact | dict(case="pool"),
-                trace | dict(implementation="b"*64),
                 trace | dict(implementation="a"*64, cpu=1, memory=1),
+                trace | dict(implementation="b"*64),
                 call | dict(ordinal=0, method="__constructor", outcome="ok:" + "d"*64),
                 call | dict(ordinal=1, method="submit", outcome="error:Contract(1)")]
         _, calls = blend_measurements(self.write(rows, "blend::pool_setup"))
         self.assertEqual(calls[1]["sdk"], [10]*16)
-        for index, change in ((1, dict(implementation="a"*64)), (2, dict(ok=True)),
+        for index, change in ((1, dict(implementation="b"*64)), (2, dict(ok=True)),
                               (2, dict(method="swap")), (2, dict(cpu=2)), (3, dict(ordinal=1)),
                               (3, dict(soro=[1]*15 + [11])), (4, dict(soro=[1, 11] + [1]*14)),
                               (4, dict(scenario="other")), (4, dict(input="bad"))):

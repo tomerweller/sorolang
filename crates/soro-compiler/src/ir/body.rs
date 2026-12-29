@@ -153,6 +153,7 @@ pub enum Kind {
     Call(Method),
     TryCall(Method),
     Literal(Literal),
+    Bytes(Vec<u8>),
     Local(LocalId),
     Read {
         name: String,
@@ -178,7 +179,6 @@ pub enum Kind {
         label: Label,
         bindings: Vec<LocalId>,
     },
-    Bytes(Vec<u8>),
 }
 
 #[derive(Debug, Clone, serde::Serialize)]
@@ -557,7 +557,8 @@ mod tests {
         let a = &tuple.args;
         assert_eq!(a[0].kind, Kind::Literal(Literal::I64(i64::MIN)));
         assert_eq!(a[1].kind, Kind::Literal(Literal::U128(1 << 64)));
-        assert_eq!(a[2].args[0].kind, Kind::Bytes(vec![0xab, 0]));
+        assert_eq!(a[2].kind, Kind::Bytes(vec![0xab, 0]));
+        assert!(a[2].args.is_empty());
         assert_eq!(a[3].kind, Kind::Literal(Literal::Symbol("ready".into())));
         assert_eq!(a[4].kind, Kind::Literal(Literal::Text("a\nb".into())));
         crate::backend::emit(&ir).unwrap();

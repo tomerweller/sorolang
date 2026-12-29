@@ -17,6 +17,8 @@ Storage starts absent. An archived entry needs restoration; it is not equivalent
 
 ## Keys and indices
 
+Storage fields cannot be named `as`, `in`, `else` or `threshold`. These words can follow a local named `read` or `exists` as operators or delimiters. To keep an existing ledger key, give the field a different name and specify the key, for example `instance minimum: u32 key 'threshold'`.
+
 Scalar storage can omit `key`: `instance owner: Address` uses the symbol `'owner'`. Renaming the field changes this default. Use `key 'owner'` to keep the ledger key fixed. A symbol and a one-element vector such as `key ['owner']` are distinct keys. In a [module](/language/modules/), the alias prefixes default keys only.
 
 Use `instance reserve: i128 key 2` to match a contract that stores a bare

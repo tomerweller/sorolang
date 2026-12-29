@@ -111,6 +111,33 @@ pub struct ProveReport {
     pub assumptions: String,
 }
 
+/// A failed proof or an incomplete prover run.
+#[derive(Debug)]
+pub struct ProveError {
+    /// Rules with unexpected verdicts and their actual results, including vacuous witnesses.
+    /// Empty unless every requested rule returned a conclusive verdict, the
+    /// inventory was exact and the process status agreed with the report.
+    pub mismatches: BTreeMap<String, String>,
+    message: String,
+}
+
+impl ProveError {
+    fn incomplete(message: impl Into<String>) -> Self {
+        Self {
+            mismatches: BTreeMap::new(),
+            message: message.into(),
+        }
+    }
+}
+
+impl std::fmt::Display for ProveError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for ProveError {}
+
 static RUN_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 struct TempDir(PathBuf);
@@ -368,7 +395,7 @@ pub fn prove_harness(
     wasm: &[u8],
     exports: &[&str],
     opts: &ProveOptions,
-) -> std::result::Result<BTreeMap<String, String>, String> {
+) -> Result<BTreeMap<String, String>, ProveError> {
     let rules = exports
         .iter()
         .map(|name| Rule {
@@ -386,10 +413,7 @@ pub fn prove_harness(
 /// verifies and every reachability witness has its expected polarity (native
 /// satisfy: SUCCESS; deliberate assertion violation: FAIL).
 /// Fails closed if there are zero safety rules or any required claim was skipped.
-pub fn prove_bundle(
-    bundle: &Bundle,
-    opts: &ProveOptions,
-) -> std::result::Result<ProveReport, String> {
+pub fn prove_bundle(bundle: &Bundle, opts: &ProveOptions) -> Result<ProveReport, ProveError> {
     let assumptions = assumptions(bundle);
 
     let unmet_required: Vec<String> = bundle
@@ -399,10 +423,10 @@ pub fn prove_bundle(
         .map(|s| format!("[{}] {}: {}", s.id.method, s.id.statement(), s.reason))
         .collect();
     if !unmet_required.is_empty() {
-        return Err(format!(
+        return Err(ProveError::incomplete(format!(
             "verification incomplete: required specification claims are not supported by Certora:\n  {}",
             unmet_required.join("\n  ")
-        ));
+        )));
     }
 
     let results = run_prover(&bundle.wasm, &bundle.rules, opts)?;
@@ -418,7 +442,18 @@ fn run_prover(
     wasm: &[u8],
     rules: &[Rule],
     opts: &ProveOptions,
-) -> std::result::Result<BTreeMap<String, String>, String> {
+) -> Result<BTreeMap<String, String>, ProveError> {
+    let run = invoke(wasm, rules, opts).map_err(ProveError::incomplete)?;
+    check_verdicts(rules, run)
+}
+
+struct Execution {
+    results: BTreeMap<String, String>,
+    code: Option<i32>,
+    log: String,
+}
+
+fn invoke(wasm: &[u8], rules: &[Rule], opts: &ProveOptions) -> Result<Execution, String> {
     let safety_count = rules
         .iter()
         .filter(|r| r.kind != RuleKind::Reachability)
@@ -494,11 +529,6 @@ fn run_prover(
         .current_dir(&dir.0),
         &dir.0,
     )?;
-    let expected_code = if rules.iter().any(|r| r.expect_violation) {
-        100
-    } else {
-        0
-    };
     let report_paths: Vec<PathBuf> = std::fs::read_dir(&dir.0)
         .map_err(|e| e.to_string())?
         .filter_map(|e| e.ok().map(|e| e.path().join("Reports/output.json")))
@@ -513,17 +543,38 @@ fn run_prover(
         ));
     }
     let raw = std::fs::read_to_string(&report_paths[0]).map_err(|e| e.to_string())?;
-    let rules_map = verdicts(&raw)
+    let results = verdicts(&raw)
         .map_err(|e| format!("verification incomplete: invalid Certora output.json: {e}"))?;
+    Ok(Execution {
+        results,
+        code: status.code(),
+        log: combined,
+    })
+}
 
+fn check_verdicts(rules: &[Rule], run: Execution) -> Result<BTreeMap<String, String>, ProveError> {
+    let Execution { results, code, log } = run;
     let expected_names: BTreeSet<&str> = rules.iter().map(|r| r.name.as_str()).collect();
     if expected_names.len() != rules.len() {
-        return Err("verification incomplete: duplicate rule identity".into());
+        return Err(ProveError::incomplete(
+            "verification incomplete: duplicate rule identity",
+        ));
     }
-    let actual_names: BTreeSet<&str> = rules_map.keys().map(String::as_str).collect();
+    let actual_names: BTreeSet<&str> = results.keys().map(String::as_str).collect();
     let unexpected: Vec<&str> = actual_names.difference(&expected_names).copied().collect();
-
-    let mut results = BTreeMap::new();
+    // Certora exits 100 when it finds a violation, including a deliberate
+    // reachability violation. Check the process against what it reported.
+    let expected_code = if results.values().any(|v| v == "FAIL") {
+        100
+    } else {
+        0
+    };
+    let complete = code == Some(expected_code)
+        && expected_names == actual_names
+        && results
+            .values()
+            .all(|v| matches!(v.as_str(), "SUCCESS" | "FAIL"));
+    let mut mismatches = BTreeMap::new();
     let mut failures = vec![];
     for rule in rules {
         let want = if rule.expect_violation {
@@ -531,13 +582,12 @@ fn run_prover(
         } else {
             "SUCCESS"
         };
-        let got = rules_map
+        let got = results
             .get(&rule.name)
             .map(String::as_str)
-            .unwrap_or("MISSING")
-            .to_owned();
-        results.insert(rule.name.clone(), got.clone());
+            .unwrap_or("MISSING");
         if got != want {
+            mismatches.insert(rule.name.clone(), got.to_owned());
             let detail = if rule.expect_violation && got == "SUCCESS" {
                 format!(
                     "{} ({}) is vacuous/unreachable (expected FAIL, got SUCCESS)",
@@ -564,10 +614,9 @@ fn run_prover(
             unexpected.join(", ")
         ));
     }
-    if status.code() != Some(expected_code) {
+    if code != Some(expected_code) {
         failures.push(format!(
-            "unexpected Certora process exit code: expected {expected_code}, got {:?}",
-            status.code()
+            "unexpected Certora process exit code: expected {expected_code}, got {code:?}"
         ));
     }
     if !failures.is_empty() {
@@ -580,16 +629,18 @@ fn run_prover(
         }) {
             msg.push_str("\nArithmetic failures include definedness checks: check each evaluated intermediate magnitude against 2^128 - 1, including in rule premises. Replay with a host test for unbounded specification arithmetic.");
         }
-        if failures
-            .iter()
-            .any(|f| f.contains("got MISSING") || f.contains("exit code"))
-            && !combined.trim().is_empty()
-        {
-            let tail: Vec<&str> = combined.lines().take(12).collect();
-            msg.push_str("\nCertora output:\n");
-            msg.push_str(&tail.join("\n"));
+        if !complete {
+            if !log.trim().is_empty() {
+                let tail: Vec<&str> = log.lines().take(12).collect();
+                msg.push_str("\nCertora output:\n");
+                msg.push_str(&tail.join("\n"));
+            }
+            return Err(ProveError::incomplete(msg));
         }
-        return Err(msg);
+        return Err(ProveError {
+            message: msg,
+            mismatches,
+        });
     }
 
     Ok(results)
@@ -646,6 +697,55 @@ mod tests {
     use super::*;
 
     #[test]
+    fn only_complete_prover_runs_identify_refuted_rules() {
+        let rule = |name: &str, expect_violation| Rule {
+            name: name.into(),
+            kind: if expect_violation {
+                RuleKind::Reachability
+            } else {
+                RuleKind::Method
+            },
+            method: "get".into(),
+            claims: vec![],
+            expect_violation,
+        };
+        let rules = [rule("claim", false), rule("reach", true)];
+        let check = |results: &[(&str, &str)], code| {
+            check_verdicts(
+                &rules,
+                Execution {
+                    results: results.iter().map(|&(k, v)| (k.into(), v.into())).collect(),
+                    code,
+                    log: String::new(),
+                },
+            )
+        };
+        let passing = [("claim", "SUCCESS"), ("reach", "FAIL")];
+        let refuted = [("claim", "FAIL"), ("reach", "FAIL")];
+        check(&passing, Some(100)).unwrap();
+        assert_eq!(
+            check(&refuted, Some(100)).unwrap_err().mismatches,
+            BTreeMap::from([("claim".into(), "FAIL".into())])
+        );
+        assert_eq!(
+            check(&[("claim", "SUCCESS"), ("reach", "SUCCESS")], Some(0))
+                .unwrap_err()
+                .mismatches,
+            BTreeMap::from([("reach".into(), "SUCCESS".into())])
+        );
+        for error in [
+            check(&passing, Some(0)),
+            check(&refuted, Some(0)),
+            check(&refuted, None),
+            check(&refuted[..1], Some(100)),
+            check(&[refuted[0], ("reach", "TIMEOUT")], Some(100)),
+            check(&[refuted[0], refuted[1], ("other", "SUCCESS")], Some(100)),
+        ] {
+            assert!(error.unwrap_err().mismatches.is_empty());
+        }
+    }
+
+    #[test]
     fn automatic_lookup_ignores_unversioned_jars() {
         let tmp = TempDir::new("soro-jar").unwrap();
         let dirs = [tmp.0.join("target"), tmp.0.join("bin")];
@@ -661,7 +761,12 @@ mod tests {
 
     #[test]
     fn rule_only_i128_inputs_require_opt_in_for_checked_coverage_and_locks() {
-        for (params, binding) in [("x: i128", ""), ("", "let x = symbolic<i128>();")] {
+        for (params, binding) in [
+            ("x: i128", ""),
+            ("", "let x = symbolic<i128>();"),
+            ("", "let x: i128 = 1;"),
+            ("", "let x = 1i128;"),
+        ] {
             let text = format!(
                 "contract Inputs {{
                     pub fn ping() -> u32 {{ return 1 }}
@@ -675,9 +780,20 @@ mod tests {
             let source = crate::Source::new(&text, std::path::Path::new("."));
             let (bundle, guarantees) = source.certora_domain(true).unwrap();
             assert!(bundle.bounded_i128());
+            assert!(!bundle.full_width_i128());
+            assert!(bundle.lock_metadata().assumptions.contains("[-2^48, 2^48]"));
             assert!(bundle.skipped().is_empty());
-            let ordinary = crate::emit_certora(&text.replace("i128", "u64")).unwrap();
-            assert!(!ordinary.bounded_i128());
+            let full = crate::emit_certora(&text).unwrap();
+            assert!(full.full_width_i128());
+            assert!(!full.bounded_i128());
+            let other = text.replace("i128", "u64");
+            for bounded in [false, true] {
+                let (ordinary, _) = crate::Source::new(&other, std::path::Path::new("."))
+                    .certora_domain(bounded)
+                    .unwrap();
+                assert!(!ordinary.bounded_i128());
+                assert!(!ordinary.full_width_i128());
+            }
             let claim = &bundle
                 .rules
                 .iter()
@@ -692,7 +808,7 @@ mod tests {
                 )
             };
             // Test classification after successful rule execution, independently
-            // of the prover. The assertion depends on the input restriction.
+            // of the prover, even when the let happens to fit both domains.
             let default = coverage(
                 &bundle,
                 BTreeMap::new(),

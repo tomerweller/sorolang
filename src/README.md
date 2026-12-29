@@ -59,8 +59,8 @@ For unsigned 32- or 64-bit words `hi` and `lo`, the backend packs
 directly into a `u128`. Both words are evaluated once, in order. The full
 range fits without importing `u256` arithmetic for this expression.
 
-The [formatter](../crates/soro-compiler/src/tooling.rs) compares compiled WASM for buildable contracts.
-It checks token sequences for fragments and test companions. The
+The [formatter](../crates/soro-compiler/src/tooling.rs) checks the full token sequence,
+including inline tests, and compares compiled WASM for buildable contracts. The
 [test runner](test_runner.rs) executes compiled contracts on the
 embedded host. Its [expression evaluator](test_runner/eval.rs) implements test
 helpers. [Test bindings](test_runner/binding.rs) keep the types needed to
@@ -72,7 +72,15 @@ String APIs resolve imports from the working directory. For a file in another
 directory, use `soro::Source::new(&text, directory).compile()` or call
 `analyze`, `format`, `guarantees` or `emit_certora()` on the same `Source`.
 Use `emit_certora_with_guarantees()` to get the bundle and the guarantees
-used to build it in one compilation.
+used to build it in one compilation, or `certora_domain(true)` to select
+bounded `i128` inputs and snapshots. At the checked IR level,
+`certora::Release::new` derives the WASM and classified obligations from
+one program. Call `bundle()` before consuming the release with `into_parts()`
+for host execution. This keeps the release bytes and obligations together
+even when symbolic verification is unavailable.
+`certora::prove_bundle` and `certora::prove_harness` return `certora::ProveError`
+on failure. Its `mismatches` map gives the unexpected verdicts by rule name
+for a complete run. An empty map on error means the run was inconclusive.
 The constant `soro::PROTOCOL` identifies the only supported target, protocol 30.
 
 `Source::guarantees()` exposes method parameters, results and invariant binders

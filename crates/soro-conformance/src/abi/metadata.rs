@@ -214,43 +214,55 @@ fn blend_error_type_marker_and_event_drift_fail_independently() {
     assert!(reject(extra).contains("event_v0"));
 }
 
+const OZ: &str = include_str!("../../../../conformance/oz-tests.txt");
+
 #[test]
-#[ignore = "requires both replay inventories and the pinned Votes facade"]
-fn matched_metadata() {
+#[ignore = "requires Stellar replay"]
+fn matched_stellar_metadata() {
+    matched_metadata(STELLAR, 42);
+}
+
+#[test]
+#[ignore = "requires OpenZeppelin replay"]
+fn matched_oz_metadata() {
+    matched_metadata(OZ, 55);
+}
+
+#[test]
+#[ignore = "requires the pinned Votes facade"]
+fn matched_votes_metadata() {
+    let case = "examples/fungible-votes";
+    let path = repo_path("examples").join(inventory(OZ)[case]);
+    let mut gaps = vec![];
+    roles::votes(case, path.parent().unwrap(), &mut gaps).unwrap();
+    assert!(gaps.is_empty(), "{}", gaps.join("\n"));
+}
+
+fn matched_metadata(text: &str, count: usize) {
     let mut differences = String::new();
-    for (text, count) in [
-        (STELLAR, 42),
-        (include_str!("../../../../conformance/oz-tests.txt"), 55),
-    ] {
-        let rows = inventory(text);
-        assert_eq!(rows.len(), count);
-        for (case, file) in rows {
-            let path = repo_path("examples").join(file);
-            let wasm = repo_path(format!("target/reference/matched/{case}/reference.wasm"));
-            let wasm_str = wasm.to_str().unwrap();
-            differences += &audit(case, &path, wasm_str);
-            if case == "atomic_swap" {
-                assert_eq!(path, repo_path(SDK_SWAP));
-                let sdk = std::fs::read(&wasm).unwrap();
-                let numbered = interface(&repo_path(NUMBERED_SWAP));
-                let reference = Interface::read(&sdk).unwrap();
-                assert_eq!(numbered.exports, reference.exports);
-                let mismatch = compare("numbered_swap", &numbered, &reference).unwrap_err();
-                assert!(mismatch.contains("TooLittleA") && mismatch.contains("TooLittleB"));
-            }
-            if case == "examples/fungible-votes" {
-                let mut gaps = vec![];
-                roles::votes(case, path.parent().unwrap(), &mut gaps).unwrap();
-                differences += &gaps.join("\n");
-            }
+    let rows = inventory(text);
+    assert_eq!(rows.len(), count);
+    for (case, file) in rows {
+        let path = repo_path("examples").join(file);
+        let wasm = repo_path(format!("target/reference/matched/{case}/reference.wasm"));
+        let wasm_str = wasm.to_str().unwrap();
+        differences += &audit(case, &path, wasm_str);
+        if case == "atomic_swap" {
+            assert_eq!(path, repo_path(SDK_SWAP));
+            let sdk = std::fs::read(&wasm).unwrap();
+            let numbered = interface(&repo_path(NUMBERED_SWAP));
+            let reference = Interface::read(&sdk).unwrap();
+            assert_eq!(numbered.exports, reference.exports);
+            let mismatch = compare("numbered_swap", &numbered, &reference).unwrap_err();
+            assert!(mismatch.contains("TooLittleA") && mismatch.contains("TooLittleB"));
         }
     }
     assert!(differences.is_empty(), "{differences}");
 }
 
 #[test]
-#[ignore = "requires benchmark, Blend release and generated artifacts"]
-fn differential_metadata() {
+#[ignore = "requires Stellar benchmark artifacts"]
+fn stellar_metadata() {
     let rows = inventory(STELLAR);
     let cases = std::env::var("SORO_STELLAR_MODULES").unwrap();
     let cases: BTreeSet<_> = cases.split_whitespace().collect();
@@ -262,6 +274,13 @@ fn differential_metadata() {
         let wasm = repo_path(format!("target/reference/{name}.wasm"));
         differences += &audit(case, &path, wasm.to_str().unwrap());
     }
+    assert!(differences.is_empty(), "{differences}");
+}
+
+#[test]
+#[ignore = "requires Blend releases"]
+fn blend_metadata() {
+    let mut differences = String::new();
     for case in blend::policy().cases {
         let name = case.strip_prefix("blend/").unwrap();
         let wasm = repo_path(format!("target/reference/blend_{name}.wasm"));
@@ -271,6 +290,13 @@ fn differential_metadata() {
             wasm.to_str().unwrap(),
         );
     }
+    assert!(differences.is_empty(), "{differences}");
+}
+
+#[test]
+#[ignore = "requires generated programs"]
+fn generated_metadata() {
+    let mut differences = String::new();
     for name in (0..100)
         .map(|i| format!("batch{i}"))
         .chain(["primitives".into()])

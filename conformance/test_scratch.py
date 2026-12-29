@@ -15,7 +15,8 @@ RUN = """
 import subprocess, sys
 from pathlib import Path
 from scratch import scratch
-with scratch("build", Path(sys.argv[1])) as tree:
+from suites import attempt
+with attempt([], "suite"), scratch("build", Path(sys.argv[1])) as tree, attempt([], "binary"):
     (tree / "output").write_text("partial")
     child = subprocess.Popen(["sleep", "60"])
     print(tree.name, child.pid, flush=True)

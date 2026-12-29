@@ -1,11 +1,10 @@
 //! Interpret pure guarantee terms on XDR snapshots. Never call a
 //! getter here: a getter may renew TTL or fail for reasons unrelated to a read.
 use super::*;
-use crate::guarantees::{ClaimFacet, ClaimKind, ClaimOrigin, Guarantees};
+use crate::guarantees::{ClaimKind, ClaimOrigin, Guarantees};
 use crate::spec::Term;
 use crate::syntax::{BinaryOp, StorageClass, StorageKey, UnaryOp};
 use num_bigint::BigInt;
-use std::sync::Arc;
 use trace::{Call, Storage};
 
 #[derive(Default)]
@@ -16,45 +15,43 @@ struct Group {
 
 #[derive(Default)]
 pub(in crate::test_runner) struct Checks {
-    native: Arc<Group>,
-    derived: Arc<Group>,
+    native: Group,
+    derived: Group,
 }
 
 impl Checks {
     // Use the same deduplicated predicates and identities as the proof inventory.
     pub(in crate::test_runner) fn new(g: &Guarantees) -> Self {
-        let mut native = Group::default();
-        let mut derived = Group::default();
+        let mut checks = Self::default();
+        let mut add = |origin, id: ClaimId| {
+            let group = match origin {
+                ClaimOrigin::Explicit | ClaimOrigin::Fungible => &mut checks.native,
+                ClaimOrigin::Inferred => &mut checks.derived,
+            };
+            // Only collect observable conditions. In particular a final
+            // authorization tree cannot establish ordering before an upgrade.
+            if id.is_denial() || id.postcondition().is_some() {
+                group.methods.entry(id.method.clone()).or_default().push(id);
+            } else if id.unquantified().is_some() {
+                group.invariants.push(id);
+            }
+        };
         for (method, group) in &g.methods {
+            if let Some(id) = group.denial(method) {
+                add(ClaimOrigin::Inferred, id);
+            }
             for claim in &group.claims {
-                let target = match claim.facet {
-                    // A final authorization tree cannot establish ordering.
-                    ClaimFacet::BeforeUpgrade => continue,
-                    ClaimFacet::Native => &mut native,
-                    _ => &mut derived,
-                };
-                target
-                    .methods
-                    .entry(method.clone())
-                    .or_default()
-                    .push(claim.id(method));
+                add(claim.origin, claim.id(method));
             }
         }
         for inv in &g.invariants {
-            if !inv.binders.is_empty() {
-                continue;
-            }
-            let target = if inv.origin == ClaimOrigin::Inferred {
-                &mut derived
-            } else {
-                &mut native
-            };
-            target.invariants.push(inv.id());
+            add(inv.origin, inv.id());
         }
-        Self {
-            native: native.into(),
-            derived: derived.into(),
-        }
+        checks
+    }
+
+    pub(super) fn has_native(&self) -> bool {
+        !self.native.methods.is_empty() || !self.native.invariants.is_empty()
     }
 
     fn applicable(&self, method: &str) -> impl Iterator<Item = (&ClaimId, bool)> {
@@ -73,26 +70,6 @@ impl Checks {
         derived
             .map(|id| (id, true))
             .chain(native.map(|id| (id, false)))
-    }
-
-    pub(super) fn native_only(&self) -> Self {
-        Self {
-            native: self.native.clone(),
-            ..Default::default()
-        }
-    }
-
-    pub(super) fn derived_only(&self) -> Self {
-        Self {
-            derived: self.derived.clone(),
-            ..Default::default()
-        }
-    }
-
-    pub(super) fn is_empty(&self) -> bool {
-        [&self.native, &self.derived]
-            .iter()
-            .all(|g| g.methods.is_empty() && g.invariants.is_empty())
     }
 }
 
@@ -249,6 +226,73 @@ fn unchanged<'a>(call: &'a Call, st: &syntax::Storage, except: Option<ScVal>) ->
 }
 
 #[test]
+fn creation_authority_cannot_replace_constructor_authority() {
+    let root = Path::new(".");
+    let src = "contract C { init(who: Address, other: Address) { auth who for (7u32) } }";
+    let p = compile_contract(syntax::parse(src, root).unwrap()).unwrap();
+    let args = [
+        ScVal::Address(ScAddress::Account(default_deployer())),
+        address(&fixture_contract(1)),
+    ];
+    for body in [
+        "",
+        "auth other for (7u32)",
+        "auth who",
+        "auth who for (8u32)",
+    ] {
+        let wasm = crate::compile(&src.replace("auth who for (7u32)", body)).unwrap();
+        let mut t = Test::new(&wasm, &p.schema, root).unwrap();
+        t.mock_auth().unwrap();
+        t.invoke(&t.current.clone(), None, &args, CallMode::Normal)
+            .unwrap();
+        let mut e = Evidence {
+            hash: digest(&wasm),
+            ..Default::default()
+        };
+        let failure = observe(&p, &t.calls, &mut e).unwrap_err();
+        assert!(
+            failure.message.contains("violated ensures authorized(who)"),
+            "{body}: {}",
+            failure.message
+        );
+    }
+}
+
+#[test]
+fn an_unexpected_success_or_wrong_error_refutes_denial() {
+    let root = Path::new(".");
+    let src = "contract C { pub fn use_it(who: Address) { auth who } }";
+    let p = compile_contract(syntax::parse(src, root).unwrap()).unwrap();
+    for body in ["", "check false else trap", "auth who"] {
+        let wasm = crate::compile(&src.replace("auth who", body)).unwrap();
+        let mut t = Test::new(&wasm, &p.schema, root).unwrap();
+        let id = t.current.clone();
+        t.invoke(&id, None, &[], CallMode::Normal).unwrap();
+        assert!(!t.calls[0].deny_auth);
+        t.invoke(
+            &id,
+            Some("use_it"),
+            &[address(&fixture_contract(1))],
+            CallMode::Try,
+        )
+        .unwrap();
+        assert!(t.calls[1].deny_auth);
+        let mut e = Evidence {
+            hash: digest(&wasm),
+            ..Default::default()
+        };
+        let result = observe(&p, &t.calls, &mut e);
+        if body == "auth who" {
+            assert!(result.is_ok());
+            assert_eq!(e.hits.keys().filter(|id| id.is_denial()).count(), 1);
+        } else {
+            assert!(result.unwrap_err().message.contains("rejects Unauthorized"));
+            assert!(e.refuted.unwrap().is_denial());
+        }
+    }
+}
+
+#[test]
 fn indexed_frames_check_every_other_key_on_insert_update_and_delete() {
     let root = Path::new(".");
     for class in ["instance", "persistent", "temporary"] {
@@ -308,8 +352,55 @@ fn record(fields: &[(&str, &ScVal)]) -> Result<ScVal> {
     Ok(ScVal::Map(Some(entries.try_into().map_err(err)?)))
 }
 impl Frame<'_> {
+    fn authorized(&self, signer: Value, args: Option<&[ScVal]>) -> bool {
+        let Value::Address(Some(principal)) = signer else {
+            return false;
+        };
+        let call = self.call;
+        let target = ScAddress::Contract(call.id.clone());
+        let matches_call = |inv: &SorobanAuthorizedInvocation| {
+            matches!(&inv.function, SorobanAuthorizedFunction::ContractFn(f)
+                if f.contract_address == target
+                && f.function_name.0.as_slice() == call.name.as_bytes()
+                && args.is_none_or(|expected| f.args.as_slice() == expected))
+        };
+        call.auth.iter().any(|(address, root)| {
+            if *address != principal {
+                return false;
+            }
+            // The source account already authorized deployment. Its own
+            // constructor request is a direct child of that creation, while
+            // other signers' requests are roots. Never search arbitrary callees.
+            if call.deployment
+                && let SorobanAuthorizedFunction::CreateContractV2HostFn(create) = &root.function
+                && create.contract_id_preimage == default_preimage()
+                && create.constructor_args.as_slice() == call.args
+            {
+                root.sub_invocations.iter().any(matches_call)
+            } else {
+                matches_call(root)
+            }
+        })
+    }
+
     fn test(&self, id: &ClaimId, derived: bool) -> Result<Option<bool>> {
         let call = self.call;
+        if id.is_denial() {
+            if !call.deny_auth
+                || !self
+                    .method
+                    .is_some_and(|m| valid_args(self.c, &call.args, &m.params))
+            {
+                return Ok(None);
+            }
+            return Ok(Some(
+                !call.success
+                    && call.outcome == ScVal::Error(ScError::Auth(ScErrorCode::InvalidAction)),
+            ));
+        }
+        if !call.success {
+            return Ok(None);
+        }
         if let Some(term) = id.unquantified() {
             // Inference only establishes preservation from a pre-state where
             // the predicate holds. An upgrade can even change a key's type.
@@ -465,16 +556,17 @@ impl Frame<'_> {
                 ..
             } => {
                 let signer = self.eval(who)?;
-                let params = match scope {
-                    Some(args) => args
-                        .iter()
-                        .map(|(ty, t)| self.eval(t)?.wire(ty))
-                        .collect::<Result<Vec<_>>>()?,
-                    None => call.args.clone(),
-                };
+                let custom = scope
+                    .as_ref()
+                    .map(|args| {
+                        args.iter()
+                            .map(|(ty, t)| self.eval(t)?.wire(ty))
+                            .collect::<Result<Vec<_>>>()
+                    })
+                    .transpose()?;
                 // The host records authorized arguments but does not distinguish
                 // a full invocation from an identical custom argument tuple.
-                call.auth.iter().any(|(a,inv)|signer==Value::Address(Some(a.clone()))&&matches!(&inv.function,SorobanAuthorizedFunction::ContractFn(f) if f.function_name.to_utf8_string_lossy()==call.name && f.contract_address==ScAddress::Contract(call.id.clone()) && f.args.as_slice()==params))
+                self.authorized(signer, Some(custom.as_deref().unwrap_or(&call.args)))
             }
             ClaimKind::Unchanged {
                 field: name,
@@ -565,10 +657,7 @@ impl Frame<'_> {
                     },
                 }
             }
-            Term::Authorized(who) => {
-                let principal = self.eval(who)?;
-                Bool(call.auth.iter().any(|(a,i)|principal==Address(Some(a.clone()))&&matches!(&i.function,SorobanAuthorizedFunction::ContractFn(f) if f.contract_address==ScAddress::Contract(call.id.clone()) && f.function_name.to_utf8_string_lossy()==call.name)))
-            }
+            Term::Authorized(who) => Bool(self.authorized(self.eval(who)?, None)),
             Term::Unary(op, x) => match self.eval(x)? {
                 Bool(v) if *op == UnaryOp::Not => Bool(!v),
                 Int(n) if *op == UnaryOp::Neg => Int(-n),
@@ -624,15 +713,15 @@ pub(super) fn observe(program: &Program, calls: &[Call], e: &mut Evidence) -> Ch
         count.cpu = count.cpu.max(call.cpu);
         count.memory = count.memory.max(call.memory);
         count.ledger = count.ledger.max(call.ledger);
-        if !call.success {
+        if call.success {
+            count.success += 1;
+        } else {
             *count
                 .failures
                 .entry(format!("{:?}", call.outcome))
                 .or_default() += 1;
             e.hit(ClaimId::rollback());
-            continue;
         }
-        count.success += 1;
         let method = program.schema.functions.iter().find(|m| m.name == *name);
         let frame = Frame {
             call,
@@ -641,23 +730,35 @@ pub(super) fn observe(program: &Program, calls: &[Call], e: &mut Evidence) -> Ch
             method,
         };
         for (id, derived) in program.checks.applicable(name) {
-            match frame
-                .test(id, derived)
-                .map_err(|error| format!("{name}: cannot evaluate {}: {error}", id.statement()))?
-            {
-                Some(false) => {
-                    e.refuted = Some(id.clone());
-                    return Err(Failure::new(
-                        FailureId::Claim(name.clone(), id.clone()),
-                        format!("{}: violated {}", id.method, id.statement()),
-                    ));
-                }
-                Some(true) => e.hit(id.clone()),
-                None => (),
+            if derived && e.inferred_failure().is_some() {
+                continue;
             }
+            let failure = match frame.test(id, derived) {
+                Ok(None) => continue,
+                Ok(Some(true)) => {
+                    e.hit(id.clone());
+                    continue;
+                }
+                Ok(Some(false)) => Failure::new(
+                    FailureId::Claim(name.clone(), id.clone()),
+                    format!("{}: violated {}", id.method, id.statement()),
+                ),
+                Err(error) => format!("{name}: cannot evaluate {}: {error}", id.statement()).into(),
+            };
+            // Keep looking for authored detections on this call and throughout
+            // the mutant's remaining examples and generated histories.
+            if derived && let Some(mutation) = &mut e.mutation {
+                mutation.inferred = Some(failure);
+                continue;
+            }
+            if failure.id.is_some() {
+                e.refuted = Some(id.clone());
+            }
+            return Err(failure);
         }
         // Reading archived entries can restore TTL even for a pure view.
-        if let Some(f) = method
+        if call.success
+            && let Some(f) = method
             && f.view
             && (call
                 .before

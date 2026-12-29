@@ -79,7 +79,9 @@ reference and Soro WASM all run on host 30.0.1 at protocol 30.
   Each history stores maker tick/quantity pairs, cancellation nonces and
   taker tick/quantity/start triples. Even histories rest asks, odd ones bids.
 - The upstream test bodies run three times in a disposable SDK 30 workspace with
-  the same property seed. The [observer](observer.rs) records SDK calls
+  the same property seed. Each run must pass the same 137 tests by name as the
+  unmodified upstream crate, including the 13 that make no contract calls.
+  The [observer](observer.rs) records SDK calls
   including deployment, results and errors, ordered events, authorization
   trees and ledger snapshots with TTLs. Failed calls must roll back. The
   deployment hash identifies different programs, so the comparison checks
@@ -89,6 +91,9 @@ reference and Soro WASM all run on host 30.0.1 at protocol 30.
   four 128-slot partial fills and the fee and rent gates.
 
 Each run prints a fresh evidence directory under `target/benchmarks/`.
+The local comparison, native suite, observer runs and journal checks report
+failures together. An incomplete run cannot pass. `pagebook-native.log`
+records the upstream test names used to check the three observer logs.
 `pagebook-rust.jsonl`, `pagebook-sdk30.jsonl` and `pagebook-soro.jsonl` record each
 upstream invocation's side, WASM SHA-256, test name, ordinal, method, trace
 digest and 16 costs. The observer hashes the bytes registered with the SDK.
@@ -96,9 +101,12 @@ The runner checks each row against its Rust release pin or the SHA-256 of
 the freshly built protocol 30 Soro module.
 `pagebook.csv` compares the three measurements by test and ordinal.
 Soro must match both traces and stay within each Rust build's costs for
-every metric. All journals must match the pinned order of method calls within each
-test. The inventory digest covers a compact, key-sorted JSON object mapping
-each of the 124 tests that call the contract to its list of method names.
+every metric. Each journal must match the pinned order of methods and trace
+digests, even if all three builds agree. Both Rust cost histories must also
+reproduce the independent replay at Soro `91738993`. The SHA-256 inputs
+are compact, key-sorted JSON objects mapping each of the 124 tests that
+call the contract to its ordered list of method names, `[method, digest]`
+pairs or `[method, digest, metrics]` triples, respectively.
 
 `pagebook-local.jsonl` retains every companion and sparse-history
 deployment and method call in the [paired meter format](../../conformance/README.md).

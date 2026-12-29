@@ -3,6 +3,31 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 use wasmparser::{BinaryReader, Parser, Validator};
 
+/// Read the single stable Soroban interface version declared by a module.
+pub fn protocol(wasm: &[u8]) -> Result<u32, String> {
+    use soroban_env_common::xdr::{Limited, Limits, ReadXdr, ScEnvMetaEntry};
+    let mut protocol = None;
+    for payload in Parser::new(0).parse_all(wasm) {
+        if let wasmparser::Payload::CustomSection(section) = payload.map_err(|e| e.to_string())?
+            && section.name() == "contractenvmetav0"
+        {
+            let mut data = section.data();
+            while !data.is_empty() {
+                let ScEnvMetaEntry::ScEnvMetaKindInterfaceVersion(v) =
+                    ScEnvMetaEntry::read_xdr(&mut Limited::new(&mut data, Limits::none()))
+                        .map_err(|e| e.to_string())?;
+                if v.pre_release != 0 {
+                    return Err(format!("unsupported prerelease interface {v:?}"));
+                }
+                if protocol.replace(v.protocol).is_some() {
+                    return Err("duplicate contractenvmetav0 interface version".into());
+                }
+            }
+        }
+    }
+    protocol.ok_or_else(|| "missing contractenvmetav0".into())
+}
+
 #[derive(Debug, Serialize)]
 pub struct Sizes {
     pub full: usize,

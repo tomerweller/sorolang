@@ -11,6 +11,7 @@ from suites import attempt, evidence_path, run_meter
 from upstream import REFERENCE, ROOT, cargo_executable
 
 CASE = "examples/fungible-governor/token"
+GROUPS = ("minted", "sparse", "boundaries")
 ACCOUNT = "address(6)"
 HISTORIES = (
     (f"'DelegateCheckpoint', {ACCOUNT}", f"get_votes_at_checkpoint({ACCOUNT}, "),
@@ -114,7 +115,11 @@ def boundary(count, key, method):
     yield f"assert ttl('Persistent', [{key}, {count - 2}]) == 518400"
 
 
-def scenarios(history):
+def scenarios(history=None):
+    if history is None:
+        for group in GROUPS:
+            yield from scenarios(group)
+        return
     account, supply = "get_votes_at_checkpoint", "get_total_supply_at_checkpoint"
     if history == "boundaries":
         for count in (1025, 4095, 518400, 6311999, LAST_LEDGER - 1):
@@ -128,8 +133,10 @@ def scenarios(history):
         for mints in (1, 1, 2, 4, 8, 16, 32, 64, 128, 256, 512):
             expected.extend(["mint"] * mints + [account])
         yield history, minted(), expected + ["mint"] + [account] * 6 + [supply] * 6
-    else:
+    elif history == "sparse":
         yield history, sparse(), expected + ["mint"] + [account] * 3 + [supply] * 3
+    else:
+        raise ValueError(f"unknown checkpoint history: {history}")
 
 
 def check_inventory(path, label, methods, work):
@@ -143,7 +150,7 @@ def check_inventory(path, label, methods, work):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("history", choices=["minted", "sparse", "boundaries"])
+    parser.add_argument("history", nargs="?", choices=GROUPS, help="default: all histories")
     parser.add_argument("--runner", type=Path, help="prebuilt cargo test --lib executable")
     args = parser.parse_args()
     if not references_cached(*reference_cache("oz")):
@@ -170,7 +177,7 @@ def main():
                 run_meter(path, (CASE, label), runner=runner, cwd=work)
                 check_inventory(path, label, methods, work)
     if failures:
-        raise BaseExceptionGroup("failed checkpoint histories", failures)
+        raise ExceptionGroup("failed checkpoint histories", failures)
 
 
 if __name__ == "__main__":

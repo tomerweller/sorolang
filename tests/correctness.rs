@@ -1,7 +1,10 @@
 use ed25519_dalek::{Signer, SigningKey};
+use soroban_sdk::testutils::cost_estimate::{
+    InvocationResourceLimits, NetworkInvocationResourceLimits,
+};
 use soroban_sdk::{
     Address, Env, Error, IntoVal, Symbol, TryFromVal, Val,
-    testutils::{Address as _, EnvTestConfig},
+    testutils::{Address as _, EnvTestConfig, Snapshot},
     xdr::{self, LedgerEntryData, ScVal},
 };
 use soroban_sdk::{
@@ -65,7 +68,7 @@ fn signed_swap_cases(source: &str) {
         e.invoke_contract::<()>(&id, &Symbol::new(&e, "swap"), args);
         e.to_snapshot().auth.0.pop().unwrap()
     });
-    assert_eq!(recorded[0], recorded[1]);
+    assert_eq!(recorded[0], recorded[1], "swap authorization trees differ");
     assert_eq!(recorded[0].len(), 2);
     for case in [
         "valid",
@@ -156,6 +159,17 @@ fn signed_swap_cases(source: &str) {
 
 fn env() -> Env {
     let mut e = Env::default();
+    let limits = InvocationResourceLimits::mainnet();
+    e.cost_estimate().enforce_resource_limits(limits.clone());
+    let budget = e.host().budget_cloned();
+    assert_eq!(
+        budget.get_cpu_insns_remaining().unwrap(),
+        limits.instructions as u64
+    );
+    assert_eq!(
+        budget.get_mem_bytes_remaining().unwrap(),
+        limits.mem_bytes as u64
+    );
     e.set_config(EnvTestConfig {
         capture_snapshot_at_drop: false,
     });
@@ -340,10 +354,12 @@ fn primitives() {
     });
 }
 
+type LedgerState = Vec<(xdr::LedgerKey, xdr::LedgerEntry, Option<u32>)>;
+
 #[derive(Debug, PartialEq)]
 struct Trace {
     result: Result<ScVal, xdr::ScError>,
-    ledger: Vec<(xdr::LedgerKey, xdr::LedgerEntry, Option<u32>)>,
+    ledger: LedgerState,
     auth: Vec<Vec<(xdr::ScAddress, xdr::SorobanAuthorizedInvocation)>>,
     events: Vec<(xdr::ContractEvent, bool)>,
 }
@@ -356,26 +372,207 @@ mod benchmark;
 
 use soro::resources;
 
+#[derive(Debug, PartialEq)]
+struct Input {
+    ledger: u32,
+    timestamp: u64,
+    target: xdr::ScAddress,
+    method: &'static str,
+    args: ScVal,
+}
+
+struct Step {
+    input: Input,
+    physical_args: Option<ScVal>,
+    implementation: xdr::Hash,
+    protocol: u32,
+    before: LedgerState,
+    rollback: bool,
+    trace: Trace,
+    costs: [i64; 16],
+}
+
+fn measured_costs(e: &Env) -> [i64; 16] {
+    let costs = resources::costs(&e.cost_estimate().resources());
+    // Recording auth and metering can exhaust the observer independently
+    // of the contract. Never accept a partial trace or a default counter.
+    let budget = e.host().budget_cloned();
+    assert!(!budget.shadow_cpu_limit_exceeded().unwrap());
+    assert!(!budget.shadow_mem_limit_exceeded().unwrap());
+    let limits = InvocationResourceLimits::mainnet();
+    assert_eq!(
+        budget.get_cpu_insns_consumed().unwrap() + budget.get_cpu_insns_remaining().unwrap(),
+        limits.instructions as u64
+    );
+    // Memory consumption is a peak; remaining bytes reflect live allocations.
+    assert!(costs[1] <= limits.mem_bytes && !budget.mem_limit_exceeded().unwrap());
+    assert!(
+        costs[0] > 0 && costs[1] > 0 && costs[12] > 0 && costs.iter().all(|&n| n >= 0),
+        "{costs:?}"
+    );
+    costs
+}
+
+impl Step {
+    fn register(
+        e: &Env,
+        log: &mut Vec<Self>,
+        wasm: &[u8],
+        args: impl soroban_sdk::ConstructorArgs,
+    ) -> Address {
+        let before = e.to_snapshot();
+        let id = e.register(wasm, args);
+        log.push(Self::deployed(e, wasm, &id, before));
+        id
+    }
+
+    fn deployed(e: &Env, wasm: &[u8], id: &Address, before: Snapshot) -> Self {
+        use sha2::{Digest, Sha256};
+        let after = e.to_snapshot();
+        let hash = implementation(&after, id).clone();
+        assert_eq!(hash.0, <[u8; 32]>::from(Sha256::digest(wasm)));
+        let mut trace = capture(
+            e,
+            after,
+            &hash,
+            before.auth.0.len(),
+            Ok(ScVal::Address(id.into())),
+        );
+        let costs = measured_costs(e);
+        // Only the executable in the root create authorization varies. Preserve
+        // the deployer, preimage, constructor arguments and all sub-invocations.
+        let mut creates = trace
+            .auth
+            .iter_mut()
+            .flatten()
+            .filter_map(|(_, invocation)| match &mut invocation.function {
+                xdr::SorobanAuthorizedFunction::CreateContractV2HostFn(create) => Some(create),
+                _ => None,
+            });
+        let create = creates.next().expect("missing deployment authorization");
+        assert!(creates.next().is_none());
+        assert_eq!(
+            create.executable,
+            xdr::ContractExecutable::Wasm(hash.clone())
+        );
+        create.executable = xdr::ContractExecutable::Wasm([0; 32].into());
+        let args = ScVal::Vec(Some(create.constructor_args.clone().into()));
+        Self {
+            input: Input {
+                ledger: before.ledger.sequence_number,
+                timestamp: before.ledger.timestamp,
+                target: id.into(),
+                method: "__constructor",
+                args,
+            },
+            before: normalized_ledger(before, &hash),
+            physical_args: None,
+            implementation: hash,
+            protocol: soro::wasm_bytes::protocol(wasm).unwrap(),
+            rollback: false,
+            trace,
+            costs,
+        }
+    }
+
+    fn invoke(e: &Env, id: &Address, method: &'static str, args: soroban_sdk::Vec<Val>) -> Self {
+        let before = e.to_snapshot();
+        let hash = implementation(&before, id).clone();
+        let wasm = before
+            .ledger
+            .ledger_entries
+            .iter()
+            .find_map(|(_, (entry, _))| {
+                if let LedgerEntryData::ContractCode(code) = &entry.data
+                    && code.hash == hash
+                {
+                    return Some(code.code.as_slice());
+                }
+                None
+            })
+            .expect("missing metered WASM");
+        let protocol = soro::wasm_bytes::protocol(wasm).unwrap();
+        let input = Input {
+            ledger: before.ledger.sequence_number,
+            timestamp: before.ledger.timestamp,
+            target: id.into(),
+            method,
+            args: ScVal::try_from_val(e, &args.to_val()).unwrap(),
+        };
+        let result = invoke_xdr(e, id, method, args);
+        // Blend's benchmark journal samples the two protocol-30 meters here,
+        // independently of the paired rows emitted after the scenario.
+        if protocol == 30 && std::env::var_os("SORO_BENCHMARK_EVIDENCE").is_some() {
+            let resources = e.cost_estimate().resources();
+            benchmark::record(
+                "trace",
+                serde_json::json!({
+                    "implementation": hash.to_string(), "method": method,
+                    "ok": result.is_ok(), "cpu": resources.instructions, "memory": resources.mem_bytes,
+                }),
+            );
+        }
+        let after = e.to_snapshot();
+        let rollback =
+            result.is_err() && before.ledger.ledger_entries == after.ledger.ledger_entries;
+        let trace = capture(e, after, &hash, before.auth.0.len(), result);
+        Self {
+            input,
+            physical_args: None,
+            before: normalized_ledger(before, &hash),
+            implementation: hash,
+            protocol,
+            rollback,
+            trace,
+            costs: measured_costs(e),
+        }
+    }
+}
+
 #[path = "correctness/amm.rs"]
 mod amm;
 
+#[path = "correctness/integration.rs"]
+mod integration;
+
+#[path = "correctness/translation.rs"]
+mod translation;
+
 #[test]
-#[ignore = "requires conformance/protocols.py"]
-fn protocol_interfaces() {
-    amm::check_interfaces("conformance/protocol-tests.txt", 7);
+#[ignore = "requires conformance/protocols.py governor"]
+fn governor_interfaces() {
+    amm::check_interfaces("conformance/protocol-tests.txt", "governor_", 5);
 }
 
-fn trace(e: &Env, id: &Address, name: &str, args: soroban_sdk::Vec<Val>) -> Trace {
-    let initial = e.to_snapshot();
-    let before = initial.auth.0.len();
+#[test]
+#[ignore = "requires conformance/protocols.py reflector"]
+fn reflector_interfaces() {
+    amm::check_interfaces("conformance/protocol-tests.txt", "reflector_", 2);
+}
+
+fn invoke_xdr(
+    e: &Env,
+    id: &Address,
+    name: &str,
+    args: soroban_sdk::Vec<Val>,
+) -> Result<ScVal, xdr::ScError> {
+    match e.try_invoke_contract::<Val, Error>(id, &Symbol::new(e, name), args) {
+        Ok(Ok(v)) => Ok(ScVal::try_from_val(e, &v).unwrap()),
+        Err(Ok(err)) => Err(err.try_into().unwrap()),
+        _ => panic!("invalid outcome"),
+    }
+}
+
+fn implementation<'a>(initial: &'a Snapshot, id: &Address) -> &'a xdr::Hash {
     let address: xdr::ScAddress = id.into();
-    let implementation = initial
+    initial
         .ledger
         .ledger_entries
         .iter()
         .find_map(|(_, (v, _))| {
             if let LedgerEntryData::ContractData(d) = &v.data
                 && d.contract == address
+                && d.key == ScVal::LedgerKeyContractInstance
                 && let ScVal::ContractInstance(i) = &d.val
                 && let xdr::ContractExecutable::Wasm(hash) = &i.executable
             {
@@ -384,32 +581,23 @@ fn trace(e: &Env, id: &Address, name: &str, args: soroban_sdk::Vec<Val>) -> Trac
                 None
             }
         })
-        .unwrap();
-    let result = match e.try_invoke_contract::<Val, Error>(id, &Symbol::new(e, name), args) {
-        Ok(Ok(v)) => Ok(ScVal::try_from_val(e, &v).unwrap()),
-        Err(Ok(err)) => Err(err.try_into().unwrap()),
-        _ => panic!("invalid outcome"),
-    };
-    if std::env::var_os("SORO_BENCHMARK_EVIDENCE").is_some() {
-        let resources = e.cost_estimate().resources();
-        benchmark::record(
-            "trace",
-            serde_json::json!({
-                "implementation": implementation.to_string(), "method": name,
-                "ok": result.is_ok(), "cpu": resources.instructions, "memory": resources.mem_bytes,
-            }),
-        );
-    }
-    capture(e, implementation, before, result)
+        .expect("missing metered WASM instance")
 }
 
-fn capture(
-    e: &Env,
-    implementation: &xdr::Hash,
-    before: usize,
-    result: Result<ScVal, xdr::ScError>,
-) -> Trace {
-    let snapshot = e.to_snapshot();
+fn trace(e: &Env, id: &Address, name: &str, args: soroban_sdk::Vec<Val>) -> Trace {
+    let initial = e.to_snapshot();
+    let implementation = implementation(&initial, id);
+    let result = invoke_xdr(e, id, name, args);
+    capture(
+        e,
+        e.to_snapshot(),
+        implementation,
+        initial.auth.0.len(),
+        result,
+    )
+}
+
+fn normalized_ledger(snapshot: Snapshot, implementation: &xdr::Hash) -> LedgerState {
     let mut ledger: Vec<_> = snapshot
         .ledger
         .ledger_entries
@@ -443,6 +631,17 @@ fn capture(
         })
         .collect();
     ledger.sort_by(|a, b| a.0.cmp(&b.0));
+    ledger
+}
+
+fn capture(
+    e: &Env,
+    mut snapshot: Snapshot,
+    implementation: &xdr::Hash,
+    before: usize,
+    result: Result<ScVal, xdr::ScError>,
+) -> Trace {
+    let auth = snapshot.auth.0.split_off(before);
     let events = e.host().get_events().unwrap().0.into_iter().filter_map(|h| {
         let xdr::ContractEventBody::V0(body) = &h.event.body;
         if h.event.type_ == xdr::ContractEventType::Diagnostic &&
@@ -453,8 +652,8 @@ fn capture(
     }).collect();
     Trace {
         result,
-        ledger,
-        auth: snapshot.auth.0.into_iter().skip(before).collect(),
+        ledger: normalized_ledger(snapshot, implementation),
+        auth,
         events,
     }
 }

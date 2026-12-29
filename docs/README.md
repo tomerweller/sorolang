@@ -5,7 +5,6 @@
 From the repository root with stable Rust, Node 24 and npm:
 
 ```sh
-cargo build --locked
 cd docs
 npm ci
 npm run check
@@ -16,8 +15,9 @@ npm run preview
 Open `/sorolang/` at the printed preview origin. `npm run dev` starts the
 editing server; search uses the production Pagefind index. The build also
 checks rendered links, assets, anchors and Soro highlighting. Restart after
-changing external `.soro` files or compiler metadata. Set `SORO` to use a
-different CLI binary.
+changing external `.soro` files or compiler metadata. The scripts build
+the CLI with Cargo and use the executable it reports. Set `SORO` to use a
+specific binary and skip the build.
 
 `npm run build` also writes `dist/llms.txt` and an `index.md` beside each
 rendered article. Use `npm run preview` to inspect `/sorolang/llms.txt`.

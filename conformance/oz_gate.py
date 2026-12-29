@@ -14,7 +14,8 @@ import oz_graph_controls
 import oz_stock
 import oz_stock_controls
 import oz_upgrade as oz
-from paired import decode, unique
+from paired import check_costs, decode, unique
+from suites import attempt, passed_tests
 
 # Independently reviewed complete stock journals, including all physical
 # ledger references, diagnostics, child frames and all recovery getters.
@@ -81,6 +82,7 @@ def timing_rows(folder, suite):
 
 def check_timing(row, observation, label, gaps):
     """Require the rebuilt Rust contract to reproduce the original Rust behavior."""
+    start = len(gaps)
     ref, candidate = row["roles"][1:]
     timing = observation["role"]
     pin = oz.SHA256["oz_verifier_sdk30"]
@@ -123,10 +125,13 @@ def check_timing(row, observation, label, gaps):
                  f"{label}: unreviewed SDK30 rejection")
     elif candidate["outcome"] != timing["outcome"] or candidate["success"] != timing["success"]:
         gaps.append(f"{label}: Soro vs SDK30 outcome {candidate['result']} vs {timing['result']}")
+    # Frame zero is the root in inspect(); child ordinals start at zero in the journal.
+    mismatches = {0} if len(gaps) != start else set()
     for j, (a, b) in enumerate(zip(ref["frames"], timing["frames"], strict=True)):
         if {**a, "costs": b["costs"]} != b:
             gaps.append(f"{label}: original vs SDK30 child {j}")
-    return timing
+            mismatches.add(j + 1)
+    return timing, mismatches
 
 
 def timing_controls(row, observation):
@@ -176,9 +181,7 @@ def inspect(folder, suite, report):
         for n, (line, observation) in enumerate(zip(f, timing_rows(folder, suite), strict=True)):
             row = json.loads(line, object_pairs_hook=unique)
             label = f"{suite} #{n}"
-            start = len(gaps)
-            timing = check_timing(row, observation, label, gaps)
-            behavior_matches = len(gaps) == start
+            timing, mismatches = check_timing(row, observation, label, gaps)
             dual = suite == "registry_stock_depths" and n in oz_stock.APPROVED
             if dual:
                 timing_controls(row, observation)
@@ -197,6 +200,8 @@ def inspect(folder, suite, report):
             for i, (role, (name, pin)) in enumerate(zip(roles, pins.items(), strict=True)):
                 oz.check(role["role"] == name and role["registry"] == pin
                          and role["ledger"]["protocol"] == 30 and role["diagnostics"], label)
+                for j, frame in enumerate([role, *role["frames"]]):
+                    check_costs(decode(list[int], frame["costs"]), f"{label} {name} frame {j}", child=j > 0)
                 budget = dual and i != 2
                 oz.check(role["exceeded"] == [budget, False, False, False]
                          and budget == (role["costs"][0] > 100_000_000), f"{label}: budget")
@@ -215,12 +220,11 @@ def inspect(folder, suite, report):
             groups = zip(*[[r, *r["frames"]] for r in roles], strict=True)
             for j, (historical, ref, candidate, sdk30) in enumerate(groups):
                 vectors = [x["costs"] for x in (historical, ref, candidate)]
-                costs = decode(list[int], sdk30["costs"])
-                oz.check(len(costs) == 16 and costs[0] > 0, f"{label}: malformed SDK30 costs")
+                costs = sdk30["costs"]
                 higher = [k for k, (x, y) in enumerate(zip(candidate["costs"], costs, strict=True)) if x > y]
                 child = transfer and j == 3
                 if child:
-                    oz.check(behavior_matches and row["label"] == "claw-valid"
+                    oz.check(not mismatches and row["label"] == "claw-valid"
                              and sdk30["method"] == "transfer" and higher == [1]
                              and timing["costs"][1] == 5_450_322 and roles[2]["costs"][1] == 3_410_434
                              and costs == oz_graph.OZ_TRANSFER
@@ -231,14 +235,12 @@ def inspect(folder, suite, report):
                     frame = f"child {j-1}" if j else "root"
                     gaps.append(f"{label} {frame} {ref['method']}: Soro exceeds SDK30 "
                                 f"dimensions {excess} (Soro, SDK30)")
-                oz.check(all(len(v) == 16 and v[0] > 0 and all(type(x) is int for x in v)
-                             for v in vectors), f"{label}: malformed costs")
                 if not child:
                     oz.check(all(x <= y for x, y in zip(candidate["costs"], ref["costs"])),
                              f"{label} frame {j}: cost regression")
                 disposition = "APPROVED_DIFFERENCE" if child or (dual and j == 0) else "EXACT"
                 timing_disposition = disposition
-                if (higher and not child) or (not j and not behavior_matches):
+                if (higher and not child) or j in mismatches:
                     timing_disposition = "MISMATCH"
                 counts["sdk30_" + timing_disposition] += 1
                 counts[disposition] += 1
@@ -255,14 +257,38 @@ def inspect(folder, suite, report):
     return counts, history, gaps
 
 
-def validate(folder, report):
+def run_suite(folder, suite):
+    module = "boundaries::" if suite in ("registry_capacity", "registry_ttl", "registry_renounce") else ""
+    name = f"children::oz_upgrade::{module}{suite}"
+    log = folder / f"{suite}.log"
+    with log.open("xb") as output:
+        result = subprocess.run(
+            ["cargo", "test", "--locked", "-j2", "-p", "soro-conformance", "--lib", name,
+             "--", "--exact", "--ignored", "--show-output", "--test-threads=1"],
+            env=dict(os.environ, OZ_RUN=folder.name, RUST_TEST_THREADS="1"),
+            stdout=subprocess.PIPE, stderr=output)
+        output.write(result.stdout)
+    result.check_returncode()
+    oz.check(passed_tests(result.stdout.decode(), filtered=True) == [name],
+             f"expected exactly {name} in {log}")
+
+
+def validate(folder, report, *, execute=False):
     counts = Counter()
     history = {}
     gaps = []
+    failures = []
     for suite in INVENTORY:
-        summary, history[suite], findings = inspect(folder, suite, report)
-        counts.update(summary)
-        gaps.extend(findings)
+        with attempt(failures, f"{suite}: see {folder / (suite + '.log')}"):
+            if execute:
+                run_suite(folder, suite)
+            summary, history[suite], findings = inspect(folder, suite, report)
+            counts.update(summary)
+            gaps.extend(findings)
+    if failures:
+        if gaps:
+            failures.append(ValueError("SDK30 mismatches:\n" + "\n".join(gaps)))
+        raise ExceptionGroup("incomplete registry run", failures)
     original = {k: v for k, v in counts.items() if not k.startswith("sdk30_")}
     oz.check(original == {"roots": 1021, "children": 107, "EXACT": 1123, "APPROVED_DIFFERENCE": 5},
              f"unexpected registry totals: {counts}")
@@ -283,21 +309,8 @@ def main():
     folder = base / os.urandom(12).hex()
     folder.mkdir()
     print("Registry run:", folder, flush=True)
-    for suite in INVENTORY:
-        module = "boundaries::" if suite in ("registry_capacity", "registry_ttl", "registry_renounce") else ""
-        name = f"children::oz_upgrade::{module}{suite}"
-        log = folder / f"{suite}.log"
-        with log.open("xb") as output:
-            result = subprocess.run(
-                ["cargo", "test", "--locked", "-j2", "-p", "soro-conformance", "--lib", name,
-                 "--", "--exact", "--ignored", "--nocapture", "--test-threads=1"],
-                env=dict(os.environ, OZ_RUN=folder.name, RUST_TEST_THREADS="1"),
-                stdout=output, stderr=subprocess.STDOUT)
-        data = log.read_text()
-        oz.check(not result.returncode and "test result: ok. 1 passed; 0 failed;" in data,
-                 f"{suite} failed: see {log}")
     with (folder / "costs.jsonl").open("x") as report:
-        history, gaps = validate(folder, report)
+        history, gaps = validate(folder, report, execute=True)
     (folder / "historical.json").write_text(json.dumps(history, indent=2) + "\n")
     print("Historical findings:", sum(map(len, history.values())))
     (folder / "sdk30-findings.json").write_text(json.dumps(gaps, indent=2) + "\n")

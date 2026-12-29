@@ -99,7 +99,7 @@ fn sibling_peak_control() {
             ScVal::try_from_val(&h, &result).unwrap(),
             ScVal::Bytes(b"ok".to_vec().try_into().unwrap())
         );
-        let mut frames = nested(&h).unwrap();
+        let mut frames = nested(&h, &h.get_diagnostic_events().unwrap().0).unwrap();
         assert_eq!(frames.len(), 2);
         frames.pop().unwrap()
     };

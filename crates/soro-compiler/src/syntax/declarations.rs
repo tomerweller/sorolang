@@ -831,7 +831,11 @@ impl Parser<'_> {
     }
 
     fn parse_storage(&mut self, c: &mut Contract, at: usize, class: StorageClass) -> Result<()> {
+        let name_at = self.at();
         let name = self.ident()?;
+        if !expressions::follows_storage_verb(&name) {
+            return Err((name_at, format!("invalid storage name `{name}`")));
+        }
         let mut indices = vec![];
         let mut names = vec![];
         if self.eat("[") {

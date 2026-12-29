@@ -208,6 +208,66 @@ impl std::fmt::Display for Type {
     }
 }
 
+impl Contract {
+    /// Records whose encoded maps must contain exactly the declared keys.
+    /// Host comparisons, collection keys and storage indices observe every key.
+    pub fn exact_records(&self) -> &std::collections::BTreeSet<String> {
+        &self.exact_records
+    }
+    pub fn exact_record(&self, name: &str) -> bool {
+        self.exact_records.contains(name)
+    }
+    pub(super) fn compute_exact_records(&self) -> std::collections::BTreeSet<String> {
+        fn visit<'a>(e: &'a Expr, identities: &mut Vec<&'a Type>) {
+            match e.kind {
+                Kind::Compare(_) | Kind::Builtin(Op::In) => identities.push(&e.args[0].ty),
+                Kind::Builtin(Op::IndexOf | Op::Put | Op::Erase | Op::LookupOr) => {
+                    identities.push(&e.args[1].ty)
+                }
+                _ => {}
+            }
+            for arg in &e.args {
+                visit(arg, identities);
+            }
+        }
+        let mut identities: Vec<_> = self.storage.values().flat_map(|s| &s.indices).collect();
+        for f in &self.functions {
+            for e in f.expressions() {
+                visit(e, &mut identities);
+            }
+        }
+        self.named_types(identities, true)
+            .into_iter()
+            .map(str::to_owned)
+            .collect()
+    }
+    // Layouts include collection elements. Private host validation checks
+    // only the vector or map tag, deferring element checks to lookup.
+    pub(crate) fn named_types<'a>(
+        &'a self,
+        mut work: Vec<&'a Type>,
+        include_elements: bool,
+    ) -> Set<&'a str> {
+        let mut names = Set::new();
+        while let Some(ty) = work.pop() {
+            if !include_elements && matches!(ty, Type::Map(..) | Type::Vector(_)) {
+                continue;
+            }
+            work.extend(ty.children());
+            if let Some(name) = ty.name()
+                && names.insert(name)
+            {
+                if let Some(fields) = self.records.get(name) {
+                    work.extend(fields.iter().map(|(_, t)| t));
+                } else if let Some(schema) = self.schemas.get(name) {
+                    work.extend(schema.types());
+                }
+            }
+        }
+        names
+    }
+}
+
 fn byte_length(t: &str) -> Option<u32> {
     let raw = t.strip_prefix("Bytes")?;
     if raw.starts_with('+') || raw.starts_with('0') && raw.len() != 1 {

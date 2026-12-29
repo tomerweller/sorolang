@@ -11,7 +11,7 @@ use effects::{Environment, Scope, Trap};
 mod expressions;
 mod native;
 pub(crate) use expressions::integer_literal;
-pub(crate) use native::context;
+pub(crate) use native::{LiteralContext, context};
 mod signatures;
 pub use signatures::Builtin as Op;
 
@@ -28,11 +28,6 @@ pub fn builtin_signatures() -> impl Iterator<Item = String> {
                     .map(|(arg, result, _)| format!("{name}({arg}) → {result}"))
                     .collect::<Vec<_>>();
             }
-            let name = match op {
-                Op::Decode => "value as T",
-                Op::Fixed => "data as Bytes32",
-                _ => name,
-            };
             vec![match signatures::signature(op) {
                 Some((args, result, _)) => {
                     let args = args.iter().map(Type::to_string).collect::<Vec<_>>();
@@ -96,6 +91,7 @@ pub struct Contract {
     pub enums: Map<String, Vec<String>>,
     pub schemas: Map<String, Schema>,
     pub errors: Errors,
+    exact_records: Set<String>,
 }
 impl Contract {
     // Move the declarations first so every body sees all the signatures,
@@ -141,6 +137,7 @@ impl Contract {
                 enums: c.enums,
                 schemas: c.schemas,
                 errors: c.errors,
+                exact_records: Set::new(),
             },
             bodies,
         )
@@ -183,11 +180,16 @@ impl Contract {
     }
 }
 pub struct Typed {
-    pub contract: Contract,
-    pub spec: crate::spec::Checked,
-    pub effects: Map<String, Set<Effect>>,
+    pub(crate) contract: Contract,
+    pub(crate) spec: crate::spec::Checked,
+    pub(crate) effects: Map<String, Set<Effect>>,
 }
 impl Typed {
+    /// Consume the checked program to use its schema for host execution.
+    pub fn into_contract(self) -> Contract {
+        self.contract
+    }
+
     // Stable report order, independent of enum declaration order. Sort on
     // checked names before the audit substitutes module-qualified paths.
     pub fn sorted_effects(&self, name: &str) -> Vec<&Effect> {
@@ -322,15 +324,7 @@ impl Checker<'_> {
         Ok(id)
     }
     fn typed(&mut self, e: &mut syntax::Expr, want: &Type) -> Result<Expr> {
-        if *want == Type::Val && matches!(&e.kind, ExprKind::Ident(name) if name == "unit") {
-            return Ok(Expr::new(
-                e.at,
-                Kind::Builtin(Op::VoidVal),
-                Type::Val,
-                vec![],
-            ));
-        }
-        native::context(e, want, false);
+        context(e, want, LiteralContext::Contract);
         if let ExprKind::Fail(error) = &e.kind {
             return Ok(Expr::new(
                 e.at,
@@ -589,6 +583,7 @@ pub fn check(mut source: syntax::Contract) -> Result<Typed> {
         if c.records.contains_key(name)
             || c.enums.contains_key(name)
             || c.schemas.contains_key(name)
+            || c.error_groups.contains_key(name)
             || name == "Error"
             || event.fields.iter().any(|(_, ty)| !ty.valid(&c))
         {
@@ -789,6 +784,7 @@ pub fn check(mut source: syntax::Contract) -> Result<Typed> {
         );
     }
     effects.retain(|name, _| reachable.contains(name));
+    c.exact_records = c.compute_exact_records();
     Ok(Typed {
         spec: crate::spec::check(&c)?,
         contract: c,

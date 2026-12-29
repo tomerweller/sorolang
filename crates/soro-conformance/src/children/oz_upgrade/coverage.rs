@@ -173,15 +173,14 @@ pub(super) fn registry_effects(c: &Call) {
 
 // The deployment root is CreateContractV2, with a separately metered
 // __constructor child. Regular registry methods have no children.
-pub(super) fn check_frames(host: &mut Test<'_>, c: &mut Call) {
+pub(super) fn check_frames(host: &Test<'_>, c: &Call) {
     let mut entries = 0;
     let tag = symbol("fn_call").unwrap();
-    let raw = host.raw.as_mut().unwrap();
-    c.nested = nested_observed(&host.h, |event, failed| {
-        raw.diagnostics.push((event.clone(), failed));
+    for diagnostic in &host.diagnostics {
+        let event = &diagnostic.event;
         let ContractEventBody::V0(body) = &event.body;
         if body.topics.first() != Some(&tag) {
-            return;
+            continue;
         }
         entries += 1;
         let (id, method) = frame_identity(body.topics.as_slice()).unwrap();
@@ -194,8 +193,7 @@ pub(super) fn check_frames(host: &mut Test<'_>, c: &mut Call) {
             args => vector(args.to_vec()).unwrap(),
         };
         assert_eq!(body.data, data);
-    })
-    .unwrap();
+    }
     assert_eq!(entries, 1);
     assert_eq!(c.nested.len(), usize::from(c.deployment));
     if let Some(constructor) = c.nested.first() {

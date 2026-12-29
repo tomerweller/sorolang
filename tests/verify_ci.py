@@ -6,9 +6,13 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "conformance"))
+from upstream import soro_cli
 
 
 EXPECTED_COVERAGE = {
@@ -127,11 +131,12 @@ class LockedContracts(unittest.TestCase):
                 print(f"Verifying {source}", flush=True)
                 start = time.monotonic()
                 try:
-                    subprocess.run(["target/debug/soro", "verify", source, *args], check=True)
+                    subprocess.run([soro_cli(), "verify", source, *args], check=True)
                 finally:
                     print(f"{contract}: {time.monotonic() - start:.1f}s", flush=True)
                 report = json.loads(
-                    (Path("target/verification") / contract / "report.json").read_text()
+                    (Path("target/verification") / contract / "report.json").read_text(),
+                    object_pairs_hook=unique,
                 )
                 self.assertEqual(report["proof"], want_proof)
                 self.assertEqual(report["spec_lock"], "matched")
@@ -168,6 +173,12 @@ class LockedContracts(unittest.TestCase):
                     self.assertEqual(row["channel"] != "formal", row["proof"] == "not applicable")
                     if row["scope"] == "policy" and " else " in row["claim"]:
                         self.assertEqual(row["proof"], "checked", row)
+                if contract == "Tallies":
+                    denial, = [r for r in report["claims"] if r["scope"] == "rejects"]
+                    self.assertEqual((denial["method"], denial["host"]), ("increment", "tested"))
+                    self.assertGreater(denial["observations"], 0)
+                    self.assertEqual(denial["observations"],
+                                     report["coverage"]["increment"]["rejections"]["Error(Auth(InvalidAction))"])
                 if contract == "SingleOffer":
                     self.assertEqual(
                         sorted((row["method"], row["claim"], row["proof"], row["host"])
@@ -232,11 +243,39 @@ def expected_mutant_rules():
     return rules
 
 
-class VerificationFailures(unittest.TestCase):
+class NegativeProof(unittest.TestCase):
+    def check_refutations(self, root, stderr, expected, failures):
+        # A timeout, infrastructure failure or unrelated refutation must fail
+        # the control even if the CLI correctly leaves the lock unchecked.
+        lines = stderr.splitlines()
+        self.assertEqual(len(lines), len(failures) + 3, stderr)
+        self.assertTrue(lines[0].startswith("Retained Certora run: "), stderr)
+        self.assertEqual(lines[1], "verification incomplete: Certora Prover reported rule failures:",
+                         stderr)
+        self.assertEqual(
+            lines[-1],
+            "Arithmetic failures include definedness checks: check each evaluated intermediate magnitude "
+            "against 2^128 - 1, including in rule premises. Replay with a host test for "
+            "unbounded specification arithmetic.",
+            stderr,
+        )
+        actual = []
+        for line in lines[2:-1]:
+            match = re.fullmatch(r"  __certora_(\w+) \([^)]+\) failed: expected SUCCESS, got FAIL \[.*\]", line)
+            self.assertIsNotNone(match, stderr)
+            actual.append(match[1])
+        self.assertCountEqual(actual, failures, stderr)
+        report, = root.glob("soro-certora-prove-*/*/Reports/output.json")
+        rules = json.loads(report.read_text(), object_pairs_hook=unique)["rules"]
+        self.assertDictEqual(rules, expected)
+        return report.parents[2] / "check.wasm", rules
+
+
+class VerificationFailures(NegativeProof):
     def setUp(self):
-        temp = tempfile.TemporaryDirectory()
-        self.addCleanup(temp.cleanup)
-        self.root = Path(temp.name)
+        self.root = Path(tempfile.mkdtemp(prefix="tallies-control-"))
+        if os.environ.get("SORO_KEEP_CERTORA") != "1":
+            self.addCleanup(shutil.rmtree, self.root)
         for suffix in (".soro", ".test.soro", ".spec.lock"):
             shutil.copy(Path("examples/tallies") / ("tallies" + suffix), self.root)
 
@@ -246,12 +285,13 @@ class VerificationFailures(unittest.TestCase):
             if value is None:
                 merged.pop(key, None)
         result = subprocess.run(
-            [Path("target/debug/soro").resolve(), "verify", "tallies.soro", "--cases", "4"],
+            [soro_cli(), "verify", "tallies.soro", "--cases", "4"],
             cwd=self.root, env=merged, capture_output=True, text=True,
         )
-        self.assertNotEqual(result.returncode, 0, result)
+        (self.root / "stderr.log").write_text(result.stderr)
+        self.assertEqual(result.returncode, 1, result)
         report = self.root / "target/verification/Tallies/report.json"
-        data = json.loads(report.read_text())
+        data = json.loads(report.read_text(), object_pairs_hook=unique)
         self.assertEqual(data["host"], "completed")
         for field in ("examples", "sequences", "generated_calls"):
             self.assertGreater(data["runs"][field], 0)
@@ -310,13 +350,16 @@ class VerificationFailures(unittest.TestCase):
             + "\n    spec { increment(user, value) { ensures result != 123456789 } }\n}\n"
         )
         (self.root / "tallies.spec.lock").write_text("stale\n")
-        data, error = self.failure()
+        data, error = self.failure(TMPDIR=".", SORO_KEEP_CERTORA="1")
         self.assertEqual(data["proof"], "incomplete")
         self.assertEqual(data["spec_lock"], "not checked")
-        self.assertIn("verification incomplete", error)
+        self.assertIn("ensures result != 123456789", error)
+        expected = expected_rules("Tallies")
+        expected["__certora_method_increment"] = "FAIL"
+        self.check_refutations(self.root, error, expected, ["method_increment"])
 
 
-class TokenMutations(unittest.TestCase):
+class TokenMutations(NegativeProof):
     def write_mutant(self, root):
         parent = Path("examples/openzeppelin/fungible_pausable/fungible_pausable.soro").read_text()
         package = Path("packages/openzeppelin")
@@ -355,6 +398,8 @@ class TokenMutations(unittest.TestCase):
         return source
 
     def test_token_balance_mutations(self):
+        cli = soro_cli()
+        MUTANT_REPORT.parent.mkdir(exist_ok=True)
         MUTANT_REPORT.unlink(missing_ok=True)
         # Leave the exact sources, check.wasm, stderr and raw report on failure.
         root = Path(tempfile.mkdtemp(prefix="token-mutant-", dir=MUTANT_REPORT.parent.resolve()))
@@ -362,7 +407,6 @@ class TokenMutations(unittest.TestCase):
         source = self.write_mutant(root)
         # Pin the actual mutation input and compare the independently emitted
         # bundle to the one the JVM received, even on a negative proof.
-        cli = Path("target/debug/soro")
         release, bundle = root / "token.wasm", root / "token.certora.wasm"
         for command, output in [("build", release), ("emit-certora", bundle)]:
             subprocess.run([cli, command, source, "--out", output],
@@ -388,36 +432,11 @@ class TokenMutations(unittest.TestCase):
         print(f"PausableToken mutants: {time.monotonic() - start:.1f}s", flush=True)
         (root / "stderr.log").write_text(result.stderr)
         self.assertEqual(result.returncode, 1, result.stderr)
-        self.check_diagnostics(result.stderr)
-        report, = root.glob("soro-certora-prove-*/*/Reports/output.json")
-        rules = json.loads(report.read_text(), object_pairs_hook=unique)["rules"]
-        self.assertDictEqual(rules, expected_mutant_rules())
-        wasm = report.parents[2] / "check.wasm"
+        wasm, rules = self.check_refutations(root, result.stderr, expected_mutant_rules(), MUTANT_FAILURES)
         self.assertEqual(wasm.read_bytes(), bundle.read_bytes())
         MUTANT_REPORT.write_text(json.dumps(rules, sort_keys=True))
         if os.environ.get("SORO_KEEP_CERTORA") != "1":
             shutil.rmtree(root)
-
-    def check_diagnostics(self, stderr):
-        lines = stderr.splitlines()
-        self.assertEqual(len(lines), len(MUTANT_FAILURES) + 3, stderr)
-        self.assertTrue(lines[0].startswith("Retained Certora run: "), stderr)
-        self.assertEqual(lines[1], "verification incomplete: Certora Prover reported rule failures:",
-                         stderr)
-        self.assertEqual(
-            lines[-1],
-            "Arithmetic failures include definedness checks: check each evaluated intermediate magnitude "
-            "against 2^128 - 1, including in rule premises. Replay with a host test for "
-            "unbounded specification arithmetic.",
-            stderr,
-        )
-        failures = []
-        for line in lines[2:-1]:
-            match = re.fullmatch(r"  __certora_(\w+) \([^)]+\) failed: expected SUCCESS, got FAIL \[.*\]", line)
-            self.assertIsNotNone(match, stderr)
-            failures.append(match[1])
-        self.assertCountEqual(failures, MUTANT_FAILURES, stderr)
-
 
 if __name__ == "__main__":
     unittest.main()

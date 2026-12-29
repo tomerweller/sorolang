@@ -76,8 +76,9 @@ impl ClaimId {
     pub(crate) fn uncovered(method: &str) -> Self {
         Self::new(method, Obligation::MethodCoverage)
     }
-    pub(crate) fn denial(method: &str, principal: &str) -> Self {
-        Self::new(method, Obligation::Denial(principal.into()))
+    /// Whether this claim applies to calls with authorization denied.
+    pub fn is_denial(&self) -> bool {
+        matches!(self.obligation.as_ref(), Obligation::Denial(_))
     }
 
     /// Method condition that can be tested against an invocation.
@@ -343,7 +344,16 @@ pub struct MethodGuarantees {
     pub partial: bool,
 }
 
-/// Complete backend-independent guarantee set extracted from a Soro contract.
+impl MethodGuarantees {
+    /// Runtime rejection required when the host enforces an empty authorization list.
+    pub fn denial(&self, method: &str) -> Option<ClaimId> {
+        self.denial_auth
+            .as_ref()
+            .map(|who| ClaimId::new(method, Obligation::Denial(who.clone())))
+    }
+}
+
+/// Contract guarantees classified for the selected proof domain.
 #[derive(Clone, Debug, Serialize)]
 pub struct Guarantees {
     /// Contract name.
@@ -484,8 +494,8 @@ impl Guarantees {
             });
         }
         for (method, guarantees) in &self.methods {
-            if let Some(who) = &guarantees.denial_auth {
-                rows.push(row(ClaimId::denial(method, who), "inferred", Runtime));
+            if let Some(id) = guarantees.denial(method) {
+                rows.push(row(id, "inferred", Runtime));
             }
             for claim in &guarantees.claims {
                 rows.push(ReportClaim {
@@ -500,8 +510,7 @@ impl Guarantees {
     }
 }
 
-#[doc(hidden)]
-pub fn extract(ir: &Typed) -> Guarantees {
+pub(crate) fn extract(ir: &Typed, bounded_i128: bool) -> Guarantees {
     let c = &ir.contract;
     let policies = extract_policies(c);
 
@@ -518,7 +527,7 @@ pub fn extract(ir: &Typed) -> Guarantees {
             return;
         }
         invariants.push(Invariant {
-            unsupported: crate::certora::support::term_support(c, &term).err(),
+            unsupported: crate::certora::support::term_support(c, &term, bounded_i128).err(),
             binders,
             term,
             origin,
@@ -618,7 +627,8 @@ pub fn extract(ir: &Typed) -> Guarantees {
         }
         for claim in &mut unique {
             claim.unsupported =
-                crate::certora::support::method_support(c, f, claim, &comparisons).err();
+                crate::certora::support::method_support(c, f, claim, &comparisons, bounded_i128)
+                    .err();
         }
         methods.insert(
             f.name.clone(),

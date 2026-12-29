@@ -44,7 +44,7 @@ stellar contract info interface --wasm examples/soroban-examples/events/events.w
 
 To document the error enum itself, put a `///` comment before `errors { Missing = 2, Paused = 1 }`. The block preserves the declared case order in the spec. A comment on a case documents that case.
 
-Use `errors AccessError { AccessDenied = 102, InvalidRequest = 103 }` to publish a separate error enum named `AccessError`. An unnamed block declares `Error`. When modules contribute different cases to `Error`, the compiler publishes their union in alphabetical order. A single block retains its declared order.
+Use `errors AccessError { AccessDenied = 102, InvalidRequest = 103 }` to publish a separate error enum named `AccessError`. Events and error enums need distinct names, including those imported from modules. An unnamed block declares `Error`. When modules contribute different cases to `Error`, the compiler publishes their union in alphabetical order. A single block retains its declared order.
 
 Two named enums can use the same case name for different numbers. In that case, qualify the name in `check`, `require`, `fail`, policy guards and `error`. A short name such as `AccessDenied` works when it identifies one code, including when separate blocks publish the same name and number. The default `Error` enum cannot give a shared name a different number. Different case names cannot share a number.
 

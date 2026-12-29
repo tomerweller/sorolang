@@ -26,7 +26,7 @@ fn scan_comment_depth(text: &str, mut depth: usize) -> usize {
 }
 
 impl Source<'_> {
-    /// Reindent the entry source and check that its compiled bytes are unchanged.
+    /// Preserve the entry's tokens and, for buildable contracts, its compiled bytes.
     pub fn format(&self) -> Result<String, String> {
         let src = self.text;
         let tokens = syntax::lex(src).map_err(|(at, e)| format_error(src, at, e))?;
@@ -90,17 +90,13 @@ impl Source<'_> {
             comment_depth = scan_comment_depth(&src[cursor..end], comment_depth);
             pos = end;
         }
-        let check_tokens = || -> Result<(), String> {
-            let after =
-                syntax::lex(&formatted).map_err(|(at, e)| format_error(&formatted, at, e))?;
-            if lexed.len() != after.len() || lexed.iter().zip(&after).any(|((a, _), (b, _))| a != b)
-            {
-                return Err("formatting changed token sequence".into());
-            }
-            Ok(())
-        };
-        if lexed.first().is_some_and(|&(t, _)| t != "contract") {
-            check_tokens()?;
+        // The WASM excludes inline tests. Check the entire transformation,
+        // including line splitting, against the original source.
+        let after = syntax::lex(&formatted).map_err(|(at, e)| format_error(&formatted, at, e))?;
+        if tokens.iter().map(|t| t.0).ne(after.iter().map(|t| t.0)) {
+            return Err("formatting changed token sequence".into());
+        }
+        if tokens.first().is_none_or(|&(t, _)| t != "contract") {
             return Ok(formatted);
         }
         match self.compile() {
@@ -115,10 +111,33 @@ impl Source<'_> {
                 if suite(self.text).is_err() {
                     return Err(err);
                 }
-                check_tokens()?;
                 suite(&formatted)?;
             }
         }
         Ok(formatted)
+    }
+}
+
+#[test]
+fn formatting_preserves_tokens_in_inline_tests_and_fragments() {
+    let body = r#"test "escaped \"quotes\"; /*" {
+/* outer
+  /* inner */ }
+*/ assert text() == "a;\"b"; assert true
+}"#;
+    let suite =
+        format!("contract C {{\r\npub fn text() -> String {{ return \"a;\\\"b\" }}\r}}\r\n{body}");
+    for src in [suite.as_str(), body] {
+        let formatted = format_source(src).unwrap();
+        assert!(formatted.contains(";\n    assert true"), "{formatted}");
+        assert_eq!(format_source(&formatted).unwrap(), formatted);
+        let tokens = |s: &str| {
+            syntax::lex(s)
+                .unwrap()
+                .into_iter()
+                .map(|(token, _)| token.to_owned())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(tokens(src), tokens(&formatted));
     }
 }

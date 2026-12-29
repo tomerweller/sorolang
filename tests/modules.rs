@@ -316,6 +316,40 @@ fn groups_cannot_shadow_reexported_methods() {
 }
 
 #[test]
+fn events_and_error_groups_cannot_publish_the_same_type_name() {
+    let root = Project::new();
+    let errors = "errors Clash { Bad = 1 }";
+    let event = "event Clash() { x: u32 }";
+    std::fs::write(
+        root.join("child.soro"),
+        format!(
+            "contract Child {{ {errors} pub view fn check_it() -> bool {{ return fail Bad }} }}"
+        ),
+    )
+    .unwrap();
+    for declarations in [
+        format!("{errors} {event}"),
+        format!("{event} {errors}"),
+        format!(r#"module m = "./child"() export check_it from m {event}"#),
+    ] {
+        let source = format!("contract App {{ {declarations} pub fn run() {{ emit Clash(1) }} }}");
+        let error = soro::Source::new(&source, &root).compile().unwrap_err();
+        assert!(
+            error.contains("conflicting event declaration `Clash`"),
+            "{error}"
+        );
+    }
+    let main = root.join("main.soro");
+    std::fs::write(
+        &main,
+        r#"contract App { module m = "./child"() export check_it from m }
+        test "export" { assert try check_it() == error(Clash.Bad) }"#,
+    )
+    .unwrap();
+    assert_eq!(soro::run_test_file(&main).unwrap(), 1);
+}
+
+#[test]
 fn export_docs_are_scoped_to_the_published_spec() {
     use soroban_env_host::xdr::{Limited, Limits, ReadXdr, ScSpecEntry};
     use wasmparser::{Parser, Payload};

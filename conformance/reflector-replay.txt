@@ -1,0 +1,137 @@
+b006d297ac1a11dbf97de5f74b9e45dac1acb14a
+beam-contract/src/lib.rs	34
+  tests::access_tests::access_until_untracked_test
+  tests::access_tests::base_asset_access_test
+  tests::access_tests::base_asset_price_test
+  tests::access_tests::read_at_exact_expiration_test
+  tests::access_tests::read_expired_test - should panic
+  tests::access_tests::read_price_without_access_test - should panic
+  tests::access_tests::read_prices_without_access_test - should panic
+  tests::access_tests::read_requires_consumer_auth_test
+  tests::access_tests::read_unsubscribed_asset_test - should panic
+  tests::access_tests::read_unsupported_asset_test - should panic
+  tests::access_tests::read_with_access_test
+  tests::access_tests::read_without_access_test - should panic
+  tests::access_tests::sponsor_pays_consumer_reads_test
+  tests::access_tests::sponsor_read_denied_test - should panic
+  tests::access_tests::track_after_expiration_test
+  tests::access_tests::track_base_asset_only_test
+  tests::access_tests::track_base_asset_test
+  tests::access_tests::track_duplicate_assets_test - should panic
+  tests::access_tests::track_duplicate_base_asset_test - should panic
+  tests::access_tests::track_dust_amount_test - should panic
+  tests::access_tests::track_dust_remainder_test
+  tests::access_tests::track_empty_assets_test - should panic
+  tests::access_tests::track_excessive_amount_test - should panic
+  tests::access_tests::track_prunes_expired_access_test
+  tests::access_tests::track_rent_covers_retained_access_test
+  tests::access_tests::track_requires_sponsor_auth_test
+  tests::access_tests::track_sub_second_amount_test - should panic
+  tests::access_tests::track_test
+  tests::access_tests::track_unsupported_asset_test - should panic
+  tests::access_tests::track_whole_seconds_test
+  tests::access_tests::track_without_fee_config_test - should panic
+  tests::access_tests::track_zero_amount_test - should panic
+  tests::contract_tests::lastprice_partial_update_test
+  tests::contract_tests::version_test
+oracle/src/lib.rs	35
+  tests::fetch_prices_tests::price_beyond_history_window_test
+  tests::fetch_prices_tests::store_prices_test::skipped_30_rounds
+  tests::fetch_prices_tests::store_prices_test::skipped_5_rounds
+  tests::prices_tests::invalid_timestamp_update_test::timestamp_greater_than_current_ledger - should panic
+  tests::prices_tests::invalid_timestamp_update_test::unaligned_timestamp - should panic
+  tests::prices_tests::invalid_timestamp_update_test::valid_timestamp_less_than_last - should panic
+  tests::prices_tests::invalid_timestamp_update_test::valid_timestamp_same_as_last - should panic
+  tests::prices_tests::invalid_timestamp_update_test::zero_timestamp - should panic
+  tests::prices_tests::single_price_update_test
+  tests::util_tests::base_asset_expiration_test
+  tests::util_tests::ensure_expirations_test
+  tests::util_tests::find_last_updated_period_test::beyond_tracked_history
+  tests::util_tests::find_last_updated_period_test::high_half_boundary
+  tests::util_tests::find_last_updated_period_test::latest_period
+  tests::util_tests::find_last_updated_period_test::low_half_boundary
+  tests::util_tests::find_last_updated_period_test::oldest_tracked_period
+  tests::util_tests::find_last_updated_period_test::previous_period
+  tests::util_tests::fixed_div_floor_failed_tests::_0_0_14_expects
+  tests::util_tests::fixed_div_floor_failed_tests::_0_1_14_expects
+  tests::util_tests::fixed_div_floor_failed_tests::_0_1i128_14_expects
+  tests::util_tests::fixed_div_floor_failed_tests::_1000000000000000000000_5_18_expects
+  tests::util_tests::fixed_div_floor_failed_tests::_1_0_14_expects
+  tests::util_tests::fixed_div_floor_failed_tests::_1_1_14_expects
+  tests::util_tests::fixed_div_floor_failed_tests::_1i128_0_14_expects
+  tests::util_tests::fixed_div_floor_failed_tests::_5000000000000000000000000000000_10000000000_14_expects
+  tests::util_tests::fixed_div_floor_failed_tests::i128_max_1_14_expects
+  tests::util_tests::fixed_div_floor_success_tests::_154467226919499_133928752749774_14_115335373284703_expects
+  tests::util_tests::fixed_div_floor_success_tests::_231731687303715884105728_i128_max_100_14_13_expects
+  tests::util_tests::fixed_div_floor_success_tests::i128_max_100_231731687303715884105728_14_734216306110962248249052545_expects
+  tests::util_tests::fixed_div_floor_success_tests::i128_max_i128_max_14_100000000000000_expects
+  tests::util_tests::normalize_timestamp_test::aligned_timestamp
+  tests::util_tests::normalize_timestamp_test::non_aligned_timestamp
+  tests::util_tests::normalize_timestamp_test::zero_timestamp
+  tests::util_tests::position_encoding_bitmask_test
+  tests::util_tests::update_record_bitmask_test
+pulse-contract/src/lib.rs	64
+  tests::contract_admin_tests::add_assets_duplicate_test - should panic
+  tests::contract_admin_tests::add_assets_test
+  tests::contract_admin_tests::asset_update_overflow_test - should panic
+  tests::contract_admin_tests::authorization_failed_test - should panic
+  tests::contract_admin_tests::authorization_successful_test
+  tests::contract_admin_tests::init_test
+  tests::contract_admin_tests::price_update_overflow_test - should panic
+  tests::contract_admin_tests::set_fee_config_test
+  tests::contract_admin_tests::set_history_retention_period_test
+  tests::contract_admin_tests::set_price_future_timestamp_test - should panic
+  tests::contract_admin_tests::set_price_invalid_timestamp_test - should panic
+  tests::contract_admin_tests::set_price_test
+  tests::contract_admin_tests::set_price_zero_timestamp_test - should panic
+  tests::contract_interface_tests::add_base_asset_test - should panic
+  tests::contract_interface_tests::base_asset_expiration_test
+  tests::contract_interface_tests::base_asset_lastprice_test
+  tests::contract_interface_tests::base_asset_price_test
+  tests::contract_interface_tests::base_asset_prices_test
+  tests::contract_interface_tests::cache_size_test
+  tests::contract_interface_tests::estimate_retention_cost_test::partial_day
+  tests::contract_interface_tests::estimate_retention_cost_test::single_second
+  tests::contract_interface_tests::estimate_retention_cost_test::whole_days
+  tests::contract_interface_tests::extend_asset_ttl_test
+  tests::contract_interface_tests::last_timestamp_test
+  tests::contract_interface_tests::lastprice_history_window_test::beyond_tracked_history
+  tests::contract_interface_tests::lastprice_history_window_test::oldest_tracked_round
+  tests::contract_interface_tests::lastprice_history_window_test::previous_round
+  tests::contract_interface_tests::lastprice_partial_update_test
+  tests::contract_interface_tests::lastprice_test
+  tests::contract_interface_tests::prices_update_test::_1000_gap_1000_expects
+  tests::contract_interface_tests::prices_update_test::_255_gap_255_expects
+  tests::contract_interface_tests::prices_update_test::_256_gap_256_expects
+  tests::contract_interface_tests::prices_update_test::_257_gap_257_expects
+  tests::contract_interface_tests::version_test
+  tests::integration_tests::fixed_pool_get_price_test::big_gap_with_recent_update
+  tests::integration_tests::fixed_pool_get_price_test::big_gap_without_recent_update
+  tests::integration_tests::fixed_pool_get_price_test::massive_price_increase
+  tests::integration_tests::fixed_pool_get_price_test::multiple_skipped_rounds_between_prices
+  tests::integration_tests::fixed_pool_get_price_test::no_history_for_dev_check
+  tests::integration_tests::fixed_pool_get_price_test::no_price_change
+  tests::integration_tests::fixed_pool_get_price_test::no_updates
+  tests::integration_tests::fixed_pool_get_price_test::only_skipped_prices
+  tests::integration_tests::fixed_pool_get_price_test::price_drop_below_threshold
+  tests::integration_tests::fixed_pool_get_price_test::price_increase_above_threshold
+  tests::integration_tests::fixed_pool_get_price_test::price_increase_below_threshold
+  tests::integration_tests::fixed_pool_get_price_test::price_increase_equal_to_threshold
+  tests::integration_tests::fixed_pool_get_price_test::price_ts_equal_to_max_age
+  tests::integration_tests::fixed_pool_get_price_test::price_ts_older_than_max_age
+  tests::integration_tests::fixed_pool_get_price_test::price_within_max_age
+  tests::integration_tests::yieldbox_get_price_test::big_gap_with_recent_update
+  tests::integration_tests::yieldbox_get_price_test::big_gap_without_recent_update
+  tests::integration_tests::yieldbox_get_price_test::massive_price_increase
+  tests::integration_tests::yieldbox_get_price_test::multiple_skipped_rounds_between_prices
+  tests::integration_tests::yieldbox_get_price_test::no_history_for_dev_check
+  tests::integration_tests::yieldbox_get_price_test::no_price_change
+  tests::integration_tests::yieldbox_get_price_test::no_updates
+  tests::integration_tests::yieldbox_get_price_test::only_skipped_prices
+  tests::integration_tests::yieldbox_get_price_test::price_drop_below_threshold
+  tests::integration_tests::yieldbox_get_price_test::price_increase_above_threshold
+  tests::integration_tests::yieldbox_get_price_test::price_increase_below_threshold
+  tests::integration_tests::yieldbox_get_price_test::price_increase_equal_to_threshold
+  tests::integration_tests::yieldbox_get_price_test::price_ts_equal_to_max_age
+  tests::integration_tests::yieldbox_get_price_test::price_ts_older_than_max_age
+  tests::integration_tests::yieldbox_get_price_test::price_within_max_age

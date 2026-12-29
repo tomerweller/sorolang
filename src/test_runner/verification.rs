@@ -12,7 +12,6 @@ mod explore;
 mod mutation;
 pub(super) mod observe;
 mod report;
-mod translation;
 mod values;
 use observe::observe;
 use report::{CHECKED, INCOMPLETE, NOT_RUN, PARTIAL};
@@ -165,8 +164,19 @@ struct Coverage {
     #[serde(rename = "max_ledger")]
     ledger: u32,
 }
+enum ExampleFailure {
+    Expectation,
+    Evaluation,
+}
+
 #[derive(Default)]
-pub(super) struct Evidence {
+struct MutationEvidence {
+    example: Option<ExampleFailure>,
+    inferred: Option<Failure>,
+}
+
+#[derive(Default)]
+struct Evidence {
     hash: [u8; 32],
     seed: u64,
     cases: usize,
@@ -182,7 +192,7 @@ pub(super) struct Evidence {
     coverage: BTreeMap<String, Coverage>,
     hits: BTreeMap<ClaimId, usize>,
     refuted: Option<ClaimId>,
-    expectation_failed: bool,
+    mutation: Option<MutationEvidence>,
     unsupported: BTreeMap<String, String>,
     replay: Option<String>,
     reference_history: Option<String>,
@@ -198,13 +208,17 @@ impl Evidence {
     fn hit(&mut self, id: ClaimId) {
         *self.hits.entry(id).or_default() += 1;
     }
+
+    fn inferred_failure(&self) -> Option<&Failure> {
+        self.mutation.as_ref()?.inferred.as_ref()
+    }
 }
 
 // Locations and obligations identify failures; input values, loop iterations
 // and positions in a generated sequence can change during shrinking.
 #[derive(PartialEq)]
 enum FailureId {
-    Expectation(usize, ExpectationFailure),
+    Expectation(usize, ExpectationFailure, Option<Box<FailureId>>),
     Claim(String, ClaimId),
     ViewEffects(String),
     Differential(Box<explore::Difference>),
@@ -291,11 +305,7 @@ fn example(
         }
     }
     let property = !case.params.is_empty();
-    let count = if property {
-        if e.cases == 0 { TEST_CASES } else { e.cases }
-    } else {
-        1
-    };
+    let count = if property { e.cases } else { 1 };
     let mut passed = 0;
     let hash = digest(&p.wasm);
     let run = |args: &[ScVal], e: &mut Evidence| -> CheckResult<bool> {
@@ -305,31 +315,46 @@ fn example(
             t.vars
                 .insert(param.clone(), Binding::typed(value.clone(), ty));
         }
-        for step in &case.checks {
-            let result = t.step(step);
-            if t.discarded {
-                return Ok(false);
-            }
-            if let Err(msg) = result {
-                e.expectation_failed = t.expectation_failed.is_some();
-                return Err(Failure {
-                    id: t
-                        .expectation_failed
-                        .map(|kind| FailureId::Expectation(t.site, kind)),
-                    message: input.diagnostic((t.site, msg)),
+        let result = case.checks.iter().try_for_each(|step| t.step(step));
+        if t.discarded {
+            return Ok(false);
+        }
+        let result = result.and_then(|()| t.verify_mocks());
+        // Shrinking must preserve both the expectation and any observation
+        // failure, including which method violated an invariant.
+        let observations = observe(p, &t.calls, e);
+        if let Err(message) = result {
+            if let Some(mutation) = &mut e.mutation {
+                mutation.example = Some(if t.expectation_failed.is_some() {
+                    ExampleFailure::Expectation
+                } else {
+                    ExampleFailure::Evaluation
                 });
             }
-        }
-        if let Err(message) = t.verify_mocks() {
-            e.expectation_failed = true;
+            let mut message = input.diagnostic((t.site, message));
+            let observed = match observations {
+                Ok(()) => None,
+                Err(failure) => {
+                    message.push('\n');
+                    message.push_str(&failure.message);
+                    // An evaluator error cannot be matched reliably on replay.
+                    let Some(id) = failure.id else {
+                        return Err(message.into());
+                    };
+                    Some(Box::new(id))
+                }
+            };
             return Err(Failure {
                 id: t
                     .expectation_failed
-                    .map(|kind| FailureId::Expectation(t.site, kind)),
-                message: input.diagnostic((t.site, message)),
+                    .map(|kind| FailureId::Expectation(t.site, kind, observed)),
+                message,
             });
         }
-        observe(p, &t.calls, e)?;
+        observations?;
+        if e.mutation.is_some() {
+            return Ok(true);
+        }
         for call in t.calls {
             if e.witnesses.len() >= 256 {
                 break;
@@ -348,7 +373,12 @@ fn example(
     };
     for row in 0..count {
         let mut args = inputs(row)?;
-        match run(&args, e) {
+        let prior = e.inferred_failure().is_some();
+        let result = run(&args, e);
+        if !prior && let Some(f) = e.mutation.as_mut().and_then(|m| m.inferred.as_mut()) {
+            f.message = format!("{title} case {row}: {}", f.message);
+        }
+        match result {
             Ok(false) if property => e.discarded += 1,
             Ok(false) => return Err(format!("{title}: assume requires a parameterized test")),
             Ok(true) => {
@@ -362,6 +392,12 @@ fn example(
             Err(mut failure) => {
                 if !property {
                     return Err(format!("{title} {}", failure.message));
+                }
+                if e.mutation.is_some() {
+                    return Err(format!(
+                        "{title} seed {} case {row}: {}",
+                        e.seed, failure.message
+                    ));
                 }
                 // A different variant may contain a type the sampler cannot
                 // generate. Keep the failing row even when a shrink fails.
@@ -404,36 +440,74 @@ fn example(
 }
 
 impl Suite<'_> {
-    pub(super) fn run_case(
-        &self,
-        case: &syntax::TestCase,
-        p: &Program,
-        e: &mut Evidence,
-    ) -> Result<()> {
-        example(p, self.root, self.input, case, e)
-    }
-    fn examples(&self, e: &mut Evidence, mutant: Option<&Program>) -> Result<()> {
-        for selected in self.cases(mutant) {
-            let (case, program) = selected?;
-            if case.fixture.is_some() {
-                let mut local = Evidence {
-                    cases: e.cases,
-                    seed: e.seed,
-                    ..Default::default()
-                };
-                let result = self.run_case(case, program, &mut local);
-                e.examples += local.examples;
-                e.properties += local.properties;
-                e.discarded += local.discarded;
-                if result.is_err() {
-                    e.replay = local.replay;
-                }
-                result?;
-            } else {
-                self.run_case(case, program, e)?;
+    // Ordinary tests collect every error. Verification and mutation checks
+    // stop at the first failure, preserving its evidence and replay.
+    pub(super) fn test(&self) -> Result<Vec<String>> {
+        if self.tests.is_empty() {
+            return Err("no test blocks found".into());
+        }
+        let mut evidence = Evidence {
+            cases: TEST_CASES,
+            ..Default::default()
+        };
+        let mut names = vec![];
+        let mut errors = vec![];
+        for result in self.case_results(&mut evidence, None) {
+            match result {
+                Ok(name) => names.push(name.to_owned()),
+                Err(error) => errors.push(error),
             }
         }
-        Ok(())
+        if errors.is_empty() {
+            Ok(names)
+        } else {
+            Err(errors.join("\n"))
+        }
+    }
+
+    fn examples(&self, e: &mut Evidence, mutant: Option<&Program>) -> Result<()> {
+        self.case_results(e, mutant).try_for_each(|r| r.map(drop))
+    }
+
+    fn case_results<'s>(
+        &'s self,
+        e: &'s mut Evidence,
+        mutant: Option<&'s Program>,
+    ) -> impl Iterator<Item = Result<&'s str>> {
+        self.tests
+            .iter()
+            .filter(move |case| mutant.is_none() || case.fixture.is_none())
+            .map(move |case| {
+                if let Some(key) = &case.fixture {
+                    let program = self
+                        .fixtures
+                        .get(key)
+                        .ok_or_else(|| format!("unknown fixture {key}"))?;
+                    // A fixture contributes attempts, never release claims or witnesses.
+                    let mut local = Evidence {
+                        cases: e.cases,
+                        seed: e.seed,
+                        ..Default::default()
+                    };
+                    let result = example(program, self.root, self.input, case, &mut local);
+                    e.examples += local.examples;
+                    e.properties += local.properties;
+                    e.discarded += local.discarded;
+                    if result.is_err() {
+                        e.replay = local.replay;
+                    }
+                    result?;
+                } else {
+                    example(
+                        mutant.unwrap_or(&self.program),
+                        self.root,
+                        self.input,
+                        case,
+                        e,
+                    )?;
+                }
+                Ok(case.label())
+            })
     }
 }
 
@@ -443,7 +517,6 @@ struct Artifacts {
     wasm: &'static str,
     artifact: &'static str,
     deployment: DeploymentStatus,
-    semantic_equivalence: &'static str,
 }
 
 #[derive(Serialize)]
@@ -506,7 +579,6 @@ fn validate_artifacts(p: &Program, o: &Options, hash: [u8; 32]) -> Result<Artifa
             "not supplied"
         },
         deployment,
-        semantic_equivalence: "not established",
     })
 }
 
@@ -529,6 +601,7 @@ fn run_prover(bundle: &certora::Bundle, accept_bounded_i128: bool) -> Result<cer
             ..Default::default()
         },
     )
+    .map_err(|error| error.to_string())
 }
 
 fn spec_lock(guarantees: &Guarantees, report: &certora::ProveReport) -> String {
@@ -545,10 +618,9 @@ fn spec_lock(guarantees: &Guarantees, report: &certora::ProveReport) -> String {
 /// required specification or policy claim was unmet.
 pub fn infer_lock(path: &Path, write_lock: bool, accept_bounded_i128: bool) -> Result<String> {
     let path = &suite_path(path)?;
-    let input = read_suite(path)?;
+    let (contract, _) = read_contract(path)?;
     let root = path.parent().unwrap_or(Path::new("."));
-    let (bundle, guarantees) =
-        Source::new(input.contract(), root).certora_domain(accept_bounded_i128)?;
+    let (bundle, guarantees) = Source::new(&contract, root).certora_domain(accept_bounded_i128)?;
     let report = run_prover(&bundle, accept_bounded_i128)?;
     let lock_text = spec_lock(&guarantees, &report);
     if write_lock {
@@ -603,17 +675,9 @@ impl HostRun {
         }
     }
 
-    fn run(&mut self, suite: &Suite, text: &str, o: &Options) -> Result<()> {
+    fn run(&mut self, suite: &Suite, o: &Options) -> Result<()> {
         let p = &suite.program;
-        let artifacts = self
-            .artifacts
-            .insert(validate_artifacts(p, o, self.evidence.hash)?);
-        if let Some(valid) = translation::validate(text, &p.wasm) {
-            if !valid {
-                return Err("arithmetic translation validation failed".into());
-            }
-            artifacts.semantic_equivalence = "exact arithmetic template checked";
-        }
+        self.artifacts = Some(validate_artifacts(p, o, self.evidence.hash)?);
         let reference = if let Some(file) = &o.reference {
             let wasm = read_reference(file)?;
             self.reference = Reference::Validated(hex::encode(digest(&wasm)));
@@ -651,19 +715,10 @@ enum Proof {
     Proven(certora::ProveReport),
 }
 
-fn prove(
-    suite: &Suite,
-    text: &str,
-    guarantees: &Guarantees,
-    o: &Options,
-    errors: &mut Vec<String>,
-) -> Proof {
-    if o.mode == Mode::Quick {
+fn prove(bundle: Option<Result<certora::Bundle>>, o: &Options, errors: &mut Vec<String>) -> Proof {
+    let Some(bundle) = bundle else {
         return Proof::NotRun;
-    }
-    let p = &suite.program;
-    let bundle = certora::build_bundle(&p.schema, guarantees, &p.wasm, o.accept_bounded_i128)
-        .map_err(|msg| crate::format_error(text, 0, msg));
+    };
     let bundle = match bundle {
         Ok(bundle) => bundle,
         Err(msg) => {
@@ -847,14 +902,12 @@ pub fn verify(path: &Path, o: &Options) -> Result<()> {
     let root = path.parent().unwrap_or(Path::new("."));
     let ast = input.parse(root)?;
     let output = destination::Destination::for_contract(&ast.contract.name)?;
-    let text = input.contract();
-    let (suite, guarantees, (audit, baseline)) = Suite::compile(
-        root,
-        &input,
-        ast,
-        o.mode == Mode::Deep,
-        crate::audit::report,
-    )?;
+    let (suite, guarantees, ((audit, baseline), bundle)) =
+        Suite::compile(root, &input, ast, o, |release, sources| {
+            let bundle = (o.mode != Mode::Quick)
+                .then(|| release.bundle().map_err(|msg| input.diagnostic((0, msg))));
+            (crate::audit::report(release.ir(), sources), bundle)
+        })?;
     // A different source may have published this name. Only replace its
     // evidence once the new contract compiles.
     output.clear()?;
@@ -862,7 +915,7 @@ pub fn verify(path: &Path, o: &Options) -> Result<()> {
     let mut errors = vec![];
     let audit_lock = Lock::Audit.check(&path.with_extension("audit.lock"), &baseline, &mut errors);
     let mut host = HostRun::new(&suite, o);
-    if let Err(mut msg) = host.run(&suite, text, o) {
+    if let Err(mut msg) = host.run(&suite, o) {
         let companion = path.with_extension("test.soro");
         if companion.is_symlink() && !companion.exists() {
             msg += &format!(
@@ -890,7 +943,7 @@ pub fn verify(path: &Path, o: &Options) -> Result<()> {
         errors.push(msg);
     }
     // Keep independent proof evidence even if local checks failed.
-    let proof = prove(&suite, text, &guarantees, o, &mut errors);
+    let proof = prove(bundle, o, &mut errors);
     let spec_lock = check_spec_lock(path, &guarantees, &proof, &mut errors);
     if let Proof::Proven(report) = &proof
         && let Some(id) = &host.evidence.refuted

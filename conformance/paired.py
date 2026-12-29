@@ -1,5 +1,6 @@
 """Read and check version 3 of the paired meter's ordered JSONL journal."""
 import argparse
+from contextlib import contextmanager
 from dataclasses import dataclass, fields, is_dataclass
 from functools import cache
 from hashlib import sha256
@@ -73,6 +74,23 @@ def decode(cls, value, snapshots=None):
     if cls is int:
         require(0 <= value < 2**63, f"invalid counter {value}")
     return value
+
+
+def observations(path):
+    """Retain a malformed line's position so later observations can still be checked."""
+    def invalid_number(value):
+        raise ValueError(f"expected integer, got {value}")
+
+    with path.open("rb") as file:
+        for line in file:
+            try:
+                if line.endswith(b"\n"):
+                    yield json.loads(line.decode(), object_pairs_hook=unique,
+                                     parse_float=invalid_number, parse_constant=invalid_number)
+                    continue
+            except ValueError:
+                pass
+            yield {"malformed": line.decode(errors="replace")}
 
 
 def records(path, version=1):
@@ -507,16 +525,38 @@ def check_run(run, expected, scenarios):
             f"incomplete meter run: {run.summary}")
 
 
-def host_checks(runs):
+class InvalidFields(ValueError):
+    def __init__(self, errors):
+        self.errors = errors
+        super().__init__("invalid paired evidence: " + "; ".join(errors.values()))
+
+
+@contextmanager
+def host_batch():
     """Send each distinct typed field from the decoded observations to the pinned host once."""
-    seen = set()
+    seen = {}
 
     def add(label, kind, value):
         key = kind, value
         if key not in seen:
-            seen.add(key)
+            seen[key] = len(seen)
             batch.write(json.dumps([f"{label} {kind}", {kind: value}]) + "\n")
+        return seen[key]
 
+    # Some journals are hundreds of MB. Never reopen the caller's journal by name.
+    with TemporaryFile(mode="w+", encoding="ascii") as batch:
+        yield add
+        batch.seek(0)
+        result = subprocess.run([cargo_executable("build", "--example", "paired_evidence")],
+                                cwd=ROOT, stdin=batch, stderr=subprocess.PIPE, text=True)
+        if result.returncode == 2:
+            errors = unique(decode(list[tuple[int, str]], json.loads(result.stderr)))
+            require(errors and max(errors) < len(seen), "invalid host batch error indices")
+            raise InvalidFields(errors)
+        require(result.returncode == 0, f"invalid paired evidence: {result.stderr.strip()}")
+
+
+def host_checks(runs):
     def observation(label, obs, costs):
         add(label, "Costs", tuple(costs))
         add(label, "Args", obs.inputs.args)
@@ -544,9 +584,7 @@ def host_checks(runs):
         observation(f"{label} soro", row.soro, row.costs.soro)
         observation(f"{label} sdk", row.sdk, row.costs.sdk)
 
-    # Some journals are hundreds of MB. Stream the deduplicated batch to a
-    # private file descriptor; never reopen the caller's journal by name.
-    with TemporaryFile(mode="w+", encoding="ascii") as batch:
+    with host_batch() as add:
         for run in runs:
             for module in run.inventory.modules:
                 if module.linker:
@@ -562,10 +600,6 @@ def host_checks(runs):
                     observation(f"{label} control", d.observation, d.costs)
                     if d.recording_nonce:
                         add(label, "Storage", d.recording_nonce[:2])
-        batch.seek(0)
-        result = subprocess.run([cargo_executable("build", "--example", "paired_evidence")],
-                                cwd=ROOT, stdin=batch, stderr=subprocess.PIPE, text=True)
-        require(result.returncode == 0, f"invalid paired evidence: {result.stderr.strip()}")
 
 
 def read_runs(path, suites, selection, *, profiles=("reference",), local=None, root=ROOT,

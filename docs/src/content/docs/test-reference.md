@@ -22,9 +22,11 @@ soro test examples/openzeppelin/fungible_pausable/fungible_pausable.soro
 
 Each block gets a fresh host with an empty authorization list. Calls within a block share state. The first ordinary contract call deploys automatically with no arguments. Use `helper:init` first if the constructor needs arguments.
 
+The host uses a separate shadow budget to collect observations. If that budget runs out during an upload or invocation, the runner fails the test because observations may be incomplete. `fails` and `try_call` can still inspect a contract’s own budget rejection.
+
 ## Values and assertions
 
-Use `assert submit(101) fails TooHigh` to require an exact contract error. A qualified name such as `Limits.TooHigh` or a numeric code works too. `try submit(101)` returns the value or error for further inspection. `fails` checks direct calls against declared public methods. To test a method outside that interface, use `fails(invoke_at(self, 'method', 101))`.
+Use `assert submit(101) fails TooHigh` to require an exact contract error. A qualified name such as `Limits.TooHigh` or a numeric code works too. `try submit(101)` returns the value or error for further inspection. Both `try` and `fails` check direct calls against declared public methods. To test a method outside that interface, use `try_call('method', 101)` or `fails(invoke_at(self, 'method', 101))`.
 
 Call test helpers directly. If the contract exports a method with the same name, the contract wins: `unordered()` calls the contract and `env::unordered(values)` sorts test values. Construct declared data just as in the contract, for example `Entry(amount: 5, status: Status.Open)`. Refer to declared errors by name with `error(Paused)` or by code with `error(1)`.
 
@@ -134,7 +136,7 @@ Use `mock auth` to record requests or `deny auth` to require credentials with an
 | `helper:logs` | Read log entries as emitter and log data |
 | `helper:diagnostic` | Check whether any diagnostic contains the text |
 
-Inspect authorization and event results immediately after the call of interest. See [signed delegation](https://github.com/tomerweller/sorolang/blob/main/examples/soroban-examples/modular_account/modular_account.test.soro) and [diagnostic logs](https://github.com/tomerweller/sorolang/blob/main/examples/soroban-examples/logging/logging.test.soro).
+`logs()` and `diagnostic()` describe the last invocation, including a failed call. Uploading code with `wasm_hash` preserves these observations. `reset()` and a rejected duplicate deployment at a custom address clear them. See [signed delegation](https://github.com/tomerweller/sorolang/blob/main/examples/soroban-examples/modular_account/modular_account.test.soro) and [diagnostic logs](https://github.com/tomerweller/sorolang/blob/main/examples/soroban-examples/logging/logging.test.soro).
 
 Saved observations keep nested record and union types for the contract
 under test. The runner uses the implementation that executed the call,
@@ -158,6 +160,10 @@ test "increment an existing tally" {
 }
 ```
 
+For a declared storage entry, `totals[alice] ?? 0` and `inspect(count) ?? 0`
+use the fallback only when the key is absent. If the entry contains `none`,
+the test sees `unit` and skips the fallback.
+
 `ledger(sequence: 100, timestamp: 500u64)` sets both ledger fields. The lower-level helpers below also work for keys outside the contract schema.
 
 Use `'Instance'`, `'Persistent'` or `'Temporary'` for `kind`. Supply the actual [ledger key](/language/storage/#keys-and-indices), including the symbol and indices for an indexed entry.
@@ -170,8 +176,8 @@ Use `'Instance'`, `'Persistent'` or `'Temporary'` for `kind`. Supply the actual 
 | `helper:ledger` | Set ledger number (`u32`) and Unix time (`u64`) |
 | `helper:ttl_limits` | Set minimum lifetimes and the host maximum in ledgers |
 | `helper:ttl` | Inspect remaining lifetime for the instance or a ledger entry |
-| `helper:observed` | Inspect a field of the last recorded invocation since the start of the test or the last `reset`. Fails if there is no such invocation. |
-| `helper:resources` | Last metered invocation’s `'write_entries'`, `'write_bytes'` or `'disk_read_bytes'` |
+| `helper:observed` | Inspect a field of the last recorded invocation. A `reset` or a duplicate deployment at a custom address clears the observation. |
+| `helper:resources` | Last metered invocation’s `'write_entries'`, `'write_bytes'` or `'disk_read_bytes'`. A `reset` or a duplicate deployment at a custom address clears the measurement. |
 | `helper:unlimited` | Disable invocation resource limits on this host |
 | `helper:reset` | Check pending mocks, replace the host and clear deployment state. Local bindings survive. |
 
@@ -180,6 +186,8 @@ Use `'Instance'`, `'Persistent'` or `'Temporary'` for `kind`. Supply the actual 
 - `'storage'` and `'before'` return contract data after and before the call, including child contracts. Each row in ledger key order is `[address, durability, key, value, live_until]`. Instance data uses the Soroban contract instance key and value, with the target's WASM hash zeroed. Deleted entries and expired temporary entries have no row. A stored `unit` still has a row.
 - `'code'` and `'before_code'` return `[hash, live_until]` rows after and before the call. The original WASM uses `unit` as its key, followed by other hashes in order. `live_until` is the absolute ledger number or `unit` if absent.
 - `'upgrade'` returns the replacement WASM hash as bytes or `unit` if unchanged. `'deployment'` and `'success'` return Booleans.
+
+After `ledger` advances past an entry's lifetime, the recording host can restore persistent data, instances or code even on a failed call. The snapshots show the original and restored lifetimes. The runner accepts only restoration to the ledger minimum backed by metered disk reads. Writes, deletions, other lifetime changes and committed events still fail the rollback check. Paired benchmarks require identical snapshots on failure.
 
 ## Multiple contracts and mocks
 
@@ -200,10 +208,12 @@ test "rejects a Boolean response" {
 }
 ```
 
-`helper:mock` queues an expected call. Calls to a given mock must match the queued order and arguments, including calls from a deployed dependency's constructor. A mismatch fails the test at the invocation even if `fails`, `try_call` or the contract catches the error. To test how a caller handles rejection, queue a matching call that returns an error.
+`helper:mock` queues an expected call. Calls to a given mock must match the queued order and arguments, including calls from a deployed dependency's constructor. A mismatch or a response the host cannot represent fails the test at the invocation even if `fails`, `try_call` or the contract catches the error. To test how a caller handles rejection, queue a matching call that returns an error.
 
-- `helper:init_at` selects a contract (`C…`) address and installs the contract under test there. `helper:target` changes the current target without installing code. Contract-only helpers (`target`, `init_at`, `deploy`, `mock`, `adversary`, `invoke_at`, and interface `call`/`mock call`) reject account and muxed addresses.
+- `helper:init_at` installs the contract under test at a contract (`C…`) address and selects it on success. A failed installation leaves the previous target selected. `helper:target` changes the current target without installing code. Contract-only helpers (`target`, `init_at`, `deploy`, `mock`, `adversary`, `invoke_at`, and interface `call`/`mock call`) reject account and muxed addresses.
+- A direct method call installs the contract under test only if the selected address is empty. You can register a mock or adversary before or after selecting its address. The first registration requires an empty address, including when the existing instance is archived. Further `mock` calls at the same mock append expectations to its queue.
 - `helper:deploy` compiles a dependency relative to the contract directory. Use `"self"` for another copy of the current WASM. If the contract exports `deploy`, call the test helper as `env::deploy`. [Deployment in contract code](/library/builtins/#invocations-and-lifecycle) uses `host::deploy` with an uploaded WASM hash.
+- `init`, `init_at` and `deploy` reject an occupied address with `Storage/ExistingValue`. At a custom address the runner detects the duplicate before upload. `fails` can inspect the error, but there is no invocation trace or resource measurement for that attempt. Paired benchmarks reject such attempts.
 - `helper:invoke_at` calls a deployed contract without switching targets.
 - `helper:adversary` installs a dependency that returns unit without effects (`'noop'`), returns contract error 1 (`'reject'`), traps (`'trap'`) or returns false (`'malformed'`). Choose a response that violates your interface: false is valid for a Boolean result.
 - `helper:wasm_hash` uploads a compiled dependency to the test host and returns its hash. Use `helper:asset` to create a Stellar asset contract from an XDR-encoded asset or from a 1–12 character ASCII alphanumeric code and `G…` issuer StrKey (`asset("USDC", "G…", flags)`), optionally with issuer flags.

@@ -260,8 +260,8 @@ impl RegistryHosts<'_> {
                 CallMode::Try,
             )
             .unwrap();
-            let mut c = t.calls.pop().unwrap();
-            coverage::check_frames(t, &mut c);
+            let c = t.calls.pop().unwrap();
+            coverage::check_frames(t, &c);
             assert_eq!(c.implementation, Some(Hash(Sha256::digest(t.wasm).into())));
             assert_eq!(c.id, id);
             assert_eq!(c.deployment, method.is_empty());
@@ -1120,13 +1120,7 @@ fn token_graph(expanded: bool) {
                 CallMode::Try,
             )
             .unwrap();
-            let mut c = host.calls.pop().unwrap();
-            let raw = host.raw.as_mut().unwrap();
-            c.nested = nested_observed(&host.h, |event, failed| {
-                raw.diagnostics.push((event.clone(), failed));
-            })
-            .unwrap();
-            c
+            host.calls.pop().unwrap()
         });
         let after = t.hosts.each_ref().map(|h| classic(&h.h));
         for (i, c) in calls.iter_mut().enumerate() {

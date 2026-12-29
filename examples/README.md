@@ -59,8 +59,9 @@ from Rust to Soro. Both sources carry the same [Apache 2.0 license](../docs/publ
 For larger applications, see [OpenZeppelin ports](openzeppelin/) and
 [Blend lending contracts](blend/). The benchmark uses
 [`reference_token.soro`](soroban-examples/reference_token/reference_token.soro) to match the Rust ledger layout;
-[`token.soro`](token/token.soro) is a standalone implementation that also tracks supply.
-[Harbor](harbor/harbor.soro) imports the reusable [Fungible module](../packages/soro/fungible.soro).
+[Token](token/token.soro) also tracks supply. It shares [the SEP-41 implementation](../packages/soro/token.soro)
+with the [Fungible module](../packages/soro/fungible.soro) used by [Harbor](harbor/harbor.soro).
+Each declares its own ledger keys.
 
 ## Add a contract
 

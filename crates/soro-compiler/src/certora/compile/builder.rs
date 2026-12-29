@@ -2,13 +2,12 @@
 //! parameter encoding, and value decoding.
 use super::{
     I64_TAGS, I128_TAGS, Imports, U64_TAGS, ValSort, input_tags, is_int_sort, read_cache_key,
-    val_sort,
 };
 use crate::{
     certora::{RULE_DATA_BASE, RULE_KEY_CAPACITY, RULE_SCRATCH, SMALL_I128_BOUND},
-    ir::{Contract, Expr, Kind, Literal, Stmt, Type},
+    ir::{Contract, Literal, Type},
     spec::Term,
-    syntax::{StmtKind, Storage, StorageKey},
+    syntax::{Storage, StorageKey},
 };
 use soroban_env_common::{Symbol, Tag, Val};
 use std::collections::{BTreeMap, BTreeSet};
@@ -64,6 +63,8 @@ pub(in crate::certora) struct RuleBuilder<'a> {
     pub(super) last_i128: Option<u32>,
     /// One snapshot per state, keyed by `(field, keys, default)`.
     pub(super) snapshots: BTreeMap<ReadKey, ReadSlot>,
+    /// Postcondition slots whose initial values come from the symbolic host.
+    pub(super) initial_tags: BTreeSet<(String, Vec<Term>)>,
     pub(super) old_presence: BTreeMap<ReadKey, u32>,
     pub(super) old_addresses: BTreeMap<(String, String), (u32, u32)>,
     /// Pre-state cached `unchanged` probes `(has_local, val_local, key_local_opt)`.
@@ -97,13 +98,14 @@ impl<'a> RuleBuilder<'a> {
             call_results: BTreeSet::new(),
             last_i128: None,
             snapshots: BTreeMap::new(),
+            initial_tags: BTreeSet::new(),
             old_presence: BTreeMap::new(),
             old_addresses: BTreeMap::new(),
             old_unchanged: vec![],
             result_local: None,
             checks_ok: None,
             checks_dirty: false,
-            reads: ReadMode::PostState,
+            reads: ReadMode::PreState,
             needs_memory: false,
         }
     }
@@ -449,8 +451,12 @@ impl<'a> RuleBuilder<'a> {
         Some((has, val))
     }
 
-    pub(in crate::certora) fn encode_literal_val(lit: &str, sort: ValSort) -> Option<i64> {
-        Self::literal_word(&match sort {
+    pub(in crate::certora) fn encode_literal_val(
+        lit: &str,
+        sort: ValSort,
+        bounded_i128: bool,
+    ) -> Option<i64> {
+        let value = match sort {
             ValSort::Bool => Literal::Bool(lit.parse().ok()?),
             ValSort::U32 => Literal::U32(lit.parse().ok()?),
             ValSort::I32 => Literal::I32(lit.parse().ok()?),
@@ -458,173 +464,25 @@ impl<'a> RuleBuilder<'a> {
             ValSort::I64 => Literal::I64(lit.parse().ok()?),
             ValSort::I128 => Literal::I128(lit.parse().ok()?),
             ValSort::Address => return None,
-        })
+        };
+        Self::literal_word(&value, bounded_i128)
     }
 
-    fn literal_word(lit: &Literal) -> Option<i64> {
-        let domain = -SMALL_I128_BOUND..=SMALL_I128_BOUND;
+    pub(super) fn literal_word(lit: &Literal, bounded_i128: bool) -> Option<i64> {
         match *lit {
+            Literal::Symbol(ref s) => return symbol_small(s),
             Literal::Bool(_)
             | Literal::U32(_)
             | Literal::I32(_)
             | Literal::U64(_)
             | Literal::I64(_) => (),
-            Literal::I128(n) if domain.contains(&i64::try_from(n).ok()?) => (),
+            Literal::I128(n) if !bounded_i128 || n.unsigned_abs() <= SMALL_I128_BOUND as u128 => (),
             _ => return None,
         }
         crate::backend::immediate(lit)
     }
 
-    pub(super) fn storage_indices(&mut self, st: &Storage, keys: &[Term]) -> Option<Vec<u32>> {
-        if keys.len() != st.indices.len() {
-            return None;
-        }
-        keys.iter()
-            .zip(&st.indices)
-            .map(|(key, ty)| {
-                if let Term::Literal(lit) = key {
-                    // Encode the declared ledger key, not the mathematical
-                    // integer representation used by spec comparisons.
-                    let word = Self::encode_literal_val(lit, val_sort(ty)?)?;
-                    let local = self.local(ValType::I64);
-                    self.seq(&[I::I64Const(word), I::LocalSet(local)]);
-                    Some(local)
-                } else {
-                    self.eval_key_val(key)
-                }
-            })
-            .collect()
-    }
-
-    // The host model starts with arbitrary storage. A constructor success
-    // witness must not be supplied by a pre-existing entry. Follow typed
-    // helper calls, carrying the original tagged arguments and literals
-    // through aliases, and fail closed on any unresolvable storage read key.
-    pub(super) fn fresh_constructor(&mut self, args: &[u32]) -> Option<()> {
-        #[derive(Clone, Ord, PartialOrd, Eq, PartialEq)]
-        enum SlotArg {
-            Local(u32),
-            Literal(i64),
-        }
-
-        type Actuals = Vec<Option<SlotArg>>;
-        fn block<'a>(
-            body: &'a [Stmt],
-            mut env: Actuals,
-            pending: &mut Vec<(usize, Actuals)>,
-            slots: &mut BTreeSet<(&'a str, Vec<SlotArg>)>,
-        ) -> Option<()> {
-            for stmt in body {
-                // Only parameters and statement bindings in this arm are
-                // in scope. Expression-local slots start past the end of env.
-                let resolve = |e: &Expr| -> Option<SlotArg> {
-                    match e.kind {
-                        Kind::Local(id) => env.get(id.0)?.clone(),
-                        Kind::Literal(ref lit) => {
-                            RuleBuilder::literal_word(lit).map(SlotArg::Literal)
-                        }
-                        _ => None,
-                    }
-                };
-                let mut exprs: Vec<_> = stmt.expressions().collect();
-                while let Some(e) = exprs.pop() {
-                    exprs.extend(&e.args);
-                    match e.kind {
-                        Kind::Read { ref name, .. } => {
-                            let field = name.as_str();
-                            slots.insert((
-                                field,
-                                e.args.iter().map(resolve).collect::<Option<Vec<_>>>()?,
-                            ));
-                        }
-                        Kind::LocalCall(id) | Kind::Callback(id) => {
-                            pending.push((id.0, e.args.iter().map(resolve).collect()))
-                        }
-                        _ => {}
-                    }
-                }
-                if let StmtKind::Extend {
-                    target: Some(target),
-                    keys,
-                    ..
-                } = &stmt.kind
-                {
-                    slots.insert((
-                        target.name.as_str(),
-                        keys.iter().map(resolve).collect::<Option<Vec<_>>>()?,
-                    ));
-                }
-                if let StmtKind::Let { value, .. } = &stmt.kind {
-                    env.push(resolve(value));
-                }
-                if let StmtKind::If {
-                    then_body,
-                    else_body,
-                    ..
-                } = &stmt.kind
-                {
-                    block(then_body, env.clone(), pending, slots)?;
-                    if let Some(otherwise) = else_body {
-                        block(otherwise, env.clone(), pending, slots)?;
-                    }
-                }
-            }
-            Some(())
-        }
-
-        let c = self.contract;
-        let mut pending = vec![(
-            c.functions.iter().position(|f| f.name == "__constructor")?,
-            args.iter()
-                .copied()
-                .map(|a| Some(SlotArg::Local(a)))
-                .collect::<Vec<_>>(),
-        )];
-        let mut seen = BTreeSet::new();
-        let mut slots: BTreeSet<(&str, Vec<SlotArg>)> = BTreeSet::new();
-        while let Some((id, mut actual)) = pending.pop() {
-            if !seen.insert((id, actual.clone())) {
-                continue;
-            }
-            if seen.len() > 1024 {
-                return None;
-            }
-            let f = &c.functions[id];
-            // Iteration callbacks receive values computed by the loop.
-            actual.resize(f.params.len(), None);
-            block(&f.body, actual, &mut pending, &mut slots)?;
-        }
-        for (field, key_args) in &slots {
-            let st = c.storage.get(*field)?;
-            if key_args.len() != st.indices.len() {
-                return None;
-            }
-            let key_locals = key_args
-                .iter()
-                .map(|arg| match *arg {
-                    SlotArg::Local(local) => Some(local),
-                    SlotArg::Literal(word) => {
-                        let local = self.local(ValType::I64);
-                        self.seq(&[I::I64Const(word), I::LocalSet(local)]);
-                        Some(local)
-                    }
-                })
-                .collect::<Option<Vec<_>>>()?;
-            let key = self.emit_storage_key(st, &key_locals)?;
-            self.assume_empty(st, key);
-        }
-        for (field, st) in &c.storage {
-            if st.indices.is_empty()
-                && !slots.contains(&(field.as_str(), vec![]))
-                && let Some(key) = self.emit_storage_key(st, &[])
-            {
-                self.assume_empty(st, key);
-            }
-        }
-        Some(())
-    }
-
-    pub(super) fn eval_key_val(&mut self, key: &Term) -> Option<u32> {
+    pub(super) fn eval_key_val(&self, key: &Term) -> Option<u32> {
         match key {
             Term::Param(name) => Some(self.param_vals.get(name)?.0),
             Term::Read {

@@ -1,4 +1,7 @@
 """Run the pinned SDK workspaces with the public contracts registered as Soro WASM."""
+from difflib import unified_diff
+from hashlib import sha256
+import json
 import os
 from pathlib import Path
 import re
@@ -7,9 +10,11 @@ import subprocess
 import sys
 
 from adapters.sdk30 import test_host
+from paired_artifacts import soro_hashes, unique
 from protocols import SUITES, inventory
 from scratch import build_dirs, scratch
-from upstream import REFERENCE as REF, ROOT, extract_archive
+from suites import attempt, passed_tests
+from upstream import PINS, REFERENCE as REF, ROOT, compile_module, extract_archive
 
 
 def governor_budgets(contracts):
@@ -112,32 +117,76 @@ def adapt(tree, suite, wasm):
         path.write_text(text)
 
 
+def compile_inputs(suite, wasm):
+    pins = soro_hashes(ROOT / "conformance")
+    cases = inventory(suite)
+    expected = {case for case in pins if case.startswith(suite + "_")}
+    if sorted(case for case, _, _ in cases) != sorted(expected):
+        raise ValueError(f"{suite}: unexpected replay contracts")
+    wasm.mkdir()
+    for case, source, _ in cases:
+        path = wasm / f"{case}.wasm"
+        compile_module(ROOT / "examples" / source, path)
+        if sha256(path.read_bytes()).hexdigest() != pins[case]:
+            raise ValueError(f"{case}: replay WASM differs from paired-soro.txt")
+
+
+def test_binaries(tree, env):
+    # Source paths distinguish unit and integration targets even when both use lib.rs.
+    output = subprocess.check_output(
+        ["cargo", "test", "--locked", "--workspace", "--tests", "--no-run",
+         "--message-format=json-render-diagnostics"], cwd=tree, env=env, text=True)
+    return unique((Path(m["target"]["src_path"]).relative_to(tree).as_posix(),
+                   (m["executable"], Path(m["manifest_path"]).parent))
+                  for m in map(json.loads, output.splitlines())
+                  if m.get("executable") and m["profile"]["test"])
+
+
+def check_inventory(suite, passed):
+    lines = [PINS[suite][1]]
+    for source, names in sorted(passed.items()):
+        lines.append(f"{source}\t{len(names)}")
+        lines.extend(f"  {name}" for name in names)
+    expected = (ROOT / f"conformance/{suite}-replay.txt").read_text().splitlines()
+    if lines != expected:
+        raise ValueError("\n".join(unified_diff(expected, lines, "pinned", "executed", lineterm="")))
+
+
+def check_tests(suite, binaries, env):
+    passed = {}
+    failures = []
+    for source, (executable, cwd) in sorted(binaries.items()):
+        with attempt(failures, source):
+            print(f"Running {source}", flush=True)
+            result = subprocess.run([executable], cwd=cwd, env=env, text=True, stdout=subprocess.PIPE)
+            print(result.stdout, flush=True)
+            result.check_returncode()
+            passed[source] = sorted(passed_tests(result.stdout))
+    with attempt(failures, "upstream test inventory"):
+        check_inventory(suite, passed)
+    if failures:
+        raise ExceptionGroup(f"{suite} replay failed", failures)
+
+
 def replay(suite):
     with scratch(f"replay-{suite}", REF) as tree:
         extract_archive(suite, tree)
-        adapt(tree, suite, ROOT / "target/protocol-replay")
+        wasm = tree / "soro"
+        compile_inputs(suite, wasm)
+        adapt(tree, suite, wasm)
         env = dict(os.environ, CARGO_PROFILE_TEST_DEBUG="0",
                    **build_dirs(REF / f"replay-build-{suite}"))
         with test_host(tree, suite):
-            result = subprocess.run(
-                ["cargo", "test", "--locked", "--workspace", "--tests", "--no-fail-fast"],
-                env=env, cwd=tree, text=True, stdout=subprocess.PIPE,
-            )
-        print(result.stdout, flush=True)
-        result.check_returncode()
-        counts = sorted(int(n) for n in re.findall(
-            r"test result: ok\. ([1-9]\d*) passed; 0 failed; 0 ignored;", result.stdout
-        ))
-        expected = {"reflector": [34, 35, 64], "governor": [1, 2, 3, 18, 34, 78]}
-        if counts != expected[suite]:
-            raise RuntimeError(f"{suite}: unexpected test counts {counts}")
+            check_tests(suite, test_binaries(tree, env), env)
 
 
 if __name__ == "__main__":
     suites = sys.argv[1:] or SUITES
     for name in suites:
         inventory(name)
-    subprocess.run(["cargo", "test", "--locked", "-p", "soro-conformance", "--lib",
-                    "protocol_replay_wasms", "--", "--ignored"], check=True, cwd=ROOT)
+    failures = []
     for name in suites:
-        replay(name)
+        with attempt(failures, name):
+            replay(name)
+    if failures:
+        raise ExceptionGroup("protocol replay failed", failures)

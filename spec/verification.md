@@ -31,8 +31,16 @@ predicates on recorded calls, while named `rule` scenarios run only in the
 symbolic model. A successful host call is a witness for that input, not a
 substitute for a prover reachability check.
 
+The host checks inferred `rejects Unauthorized` requirements on invocations
+with the declared arity and argument types and an enforced empty authorization
+list. Only a failed invocation with `Auth(InvalidAction)` satisfies this check.
+Recording mode, supplied entries and deployments contribute no denial evidence.
+The host can wrap constructor errors in `Context(InvalidAction)`, which does
+not identify an authorization failure.
+
 1. **[Guarantee extraction](../crates/soro-compiler/src/guarantees/)** derives a
-   backend-independent guarantee set from the type-checked contract IR:
+   guarantee set from the type-checked contract IR and classifies proof
+   support in the selected arithmetic domain:
    - Explicit [`spec { ... }` invariants, method `ensures` clauses and named rules](../crates/soro-compiler/src/spec.rs).
    - Module-boundary `policy` guards (`when pred() else Error`).
    - The `Fungible` profile for contracts that export the `SEP41` group,
@@ -56,6 +64,16 @@ substitute for a prover reachability check.
    - `__certora_method_<fn>`: constrains input encodings (object tags alone
      do not guarantee live handles or fixed-length byte contents), snapshots
      `old(...)` storage reads, calls `<fn>` and asserts every supported claim.
+     The symbolic ledger can supply byte patterns that a Soroban host cannot
+     return. For `i64`, `u64`, `i128` and `Symbol` entries, methods, scenarios
+     and invariant steps bound the initial tag below `Tag::ObjectCodeUpperBound`.
+     The [key resolver](../crates/soro-compiler/src/certora/compile/initial.rs)
+     follows release reads through helpers and aliases and includes storage
+     observers. Later calls can use symbolic inputs and aliases of parameters
+     and immediate literals. Keys that depend on a later result or an unresolved
+     computation remain unconstrained and can produce spurious counterexamples.
+     The bound admits other types' tags. Post-state checks still require the
+     exact tags of the declared type.
      Constructor rules additionally assume empty initial storage for every
      unindexed field and every storage slot read or extended through
      `init` and its local helpers, failing closed when a read key cannot be
@@ -95,7 +113,9 @@ substitute for a prover reachability check.
    assignment from that search counts; proving safety always requires the
    unrestricted query.
    Method, policy and invariant reachability witnesses use a deliberate
-   `assert(0)` and must return `FAIL`. Only after all rules pass does `soro verify` compare the regenerated
+   `assert(0)` and must return `FAIL`. A complete run exits with 100 if it
+   reports any `FAIL` and zero otherwise. Only after all rules pass does
+   `soro verify` compare the regenerated
    guarantees against an adjacent `.spec.lock` file.
 
 Identical typed predicates within one method or invariant scope count once,
@@ -252,6 +272,9 @@ tag, including both plain and multiplexed addresses for `MuxedAddress`.
 An object tag alone cannot establish the contents or length of the object.
 Computed integers must fit the destination type and the harness encoding
 (56-bit immediate for `u64`/`i64`, full-width `i128` unless `--bounded-i128` is set).
+Storage keys and fallbacks encoded as literal `i128` values in proof conditions
+must fit the signed 56-bit immediate range `[-2^55, 2^55 - 1]`, or
+`[-2^48, 2^48]` in bounded mode.
 Range and evaluation failures are proof failures even for `rejects`, whose
 witness must reach the final call with defined arguments.
 

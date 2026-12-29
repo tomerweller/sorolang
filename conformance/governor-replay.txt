@@ -1,0 +1,145 @@
+a2ac6de81055be5bd13e31f922c9546309bfdb8a
+contracts/governor/src/lib.rs	18
+  proposal_config::test::test_build_auth_vec
+  settings::tests::test_require_valid_settings_invalid_counting_type - should panic
+  settings::tests::test_require_valid_settings_invalid_grace_period_max - should panic
+  settings::tests::test_require_valid_settings_invalid_grace_period_min - should panic
+  settings::tests::test_require_valid_settings_invalid_proposal_lifetime - should panic
+  settings::tests::test_require_valid_settings_invalid_quorum_max - should panic
+  settings::tests::test_require_valid_settings_invalid_quorum_min - should panic
+  settings::tests::test_require_valid_settings_invalid_threshold - should panic
+  settings::tests::test_require_valid_settings_invalid_vote_period_max - should panic
+  settings::tests::test_require_valid_settings_invalid_vote_period_min - should panic
+  settings::tests::test_require_valid_settings_invalid_vote_threshold_max - should panic
+  settings::tests::test_require_valid_settings_invalid_vote_threshold_min - should panic
+  settings::tests::test_require_valid_settings_is_valid
+  settings::tests::test_require_valid_settings_is_valid_at_max
+  vote_count::tests::test_is_over_quorum
+  vote_count::tests::test_is_over_quorum_precision
+  vote_count::tests::test_is_over_threshold
+  vote_count::tests::test_is_over_threshold_precision
+contracts/mock-subcall/src/lib.rs	0
+contracts/tests/src/lib.rs	0
+contracts/tests/tests/lib.rs	78
+  governor::test_cancel::test_cancel
+  governor::test_cancel::test_cancel_already_closed
+  governor::test_cancel::test_cancel_council
+  governor::test_cancel::test_cancel_council_proposal
+  governor::test_cancel::test_cancel_nonexistent_proposal - should panic
+  governor::test_cancel::test_cancel_proposal_active - should panic
+  governor::test_cancel::test_cancel_unauthorized_address - should panic
+  governor::test_close::test_close_already_closed
+  governor::test_close::test_close_defeated_quorum_not_met
+  governor::test_close::test_close_defeated_threshold_not_met
+  governor::test_close::test_close_expired
+  governor::test_close::test_close_nonexistent_proposal - should panic
+  governor::test_close::test_close_successful
+  governor::test_close::test_close_successful_non_executable
+  governor::test_close::test_close_tracks_quorum_with_counting_type
+  governor::test_close::test_close_vote_period_unfinished - should panic
+  governor::test_execute::test_execute_calldata_auth_chain
+  governor::test_execute::test_execute_calldata_no_auths
+  governor::test_execute::test_execute_calldata_single_auth
+  governor::test_execute::test_execute_council
+  governor::test_execute::test_execute_defeated_errors - should panic
+  governor::test_execute::test_execute_expired
+  governor::test_execute::test_execute_nonexistent_proposal - should panic
+  governor::test_execute::test_execute_proposal_not_queued - should panic
+  governor::test_execute::test_execute_settings
+  governor::test_execute::test_execute_snapshot_errors - should panic
+  governor::test_execute::test_execute_timelock_not_met - should panic
+  governor::test_execute::test_execute_upgrade
+  governor::test_initialize::test_initalize_already_initalized - should panic
+  governor::test_initialize::test_initialize_proposal_exceeds_max_lifetime - should panic
+  governor::test_initialize::test_initialize_sets_storage
+  governor::test_initialize::test_initialize_vote_period_exceeds_max - should panic
+  governor::test_propose::test_propose_below_proposal_threshold - should panic
+  governor::test_propose::test_propose_calldata
+  governor::test_propose::test_propose_calldata_validates - should panic
+  governor::test_propose::test_propose_settings
+  governor::test_propose::test_propose_settings_validates - should panic
+  governor::test_propose::test_propose_snapshot
+  governor::test_propose::test_propose_upgrade
+  governor::test_propose::test_propose_upgrade_requires_council - should panic
+  governor::test_propose::test_propose_with_active_proposal
+  governor::test_vote::test_vote
+  governor::test_vote::test_vote_delay_not_ended - should panic
+  governor::test_vote::test_vote_invalid_support_option - should panic
+  governor::test_vote::test_vote_multiple_users
+  governor::test_vote::test_vote_nonexistent_proposal - should panic
+  governor::test_vote::test_vote_period_ended - should panic
+  governor::test_vote::test_vote_user_changes_support - should panic
+  votes::test_admin::test_clawback_soroban
+  votes::test_admin::test_mint_negative_amount_soroban - should panic
+  votes::test_admin::test_mint_soroban
+  votes::test_admin::test_set_admin
+  votes::test_delegation::test_delegation
+  votes::test_delegation::test_delegation_and_change_delegation
+  votes::test_delegation::test_delegation_chain_only_delegates_balance
+  votes::test_delegation::test_delegation_to_current_delegate
+  votes::test_deposit::test_deposit
+  votes::test_deposit::test_deposit_negative_amount - should panic
+  votes::test_emissions::test_emissions
+  votes::test_get_past::test_get_past
+  votes::test_get_past::test_get_past_same_sequence_as_ledger
+  votes::test_get_past::test_get_past_transfer_same_user
+  votes::test_get_past::test_past_checkpoints_get_pruned
+  votes::test_set_vote_sequence::test_set_vote_sequence
+  votes::test_token_actions::allowance_invalid
+  votes::test_token_actions::approve_invalid
+  votes::test_token_actions::initialize_already_initialized - should panic
+  votes::test_token_actions::initialize_already_initialized_soroban - should panic
+  votes::test_token_actions::test_self_transfer
+  votes::test_token_actions::test_token_actions_soroban
+  votes::test_token_actions::transfer_from_insufficient_allowance_soroban - should panic
+  votes::test_token_actions::transfer_from_negative_amount - should panic
+  votes::test_token_actions::transfer_insufficient_balance_soroban - should panic
+  votes::test_token_actions::transfer_negative_amount - should panic
+  votes::test_withdraw::test_withdraw
+  votes::test_withdraw::test_withdraw_full_balance
+  votes::test_withdraw::test_withdraw_more_than_balance - should panic
+  votes::test_withdraw::test_withdraw_negative_amount - should panic
+contracts/tests/tests/test_checkpoint_integration.rs	2
+  test_checkpoint_safely_tracked_for_proposals
+  test_checkpoints_retained_long_enough
+contracts/tests/tests/test_double_count.rs	1
+  test_double_count
+contracts/tests/tests/test_wasm_happy_path.rs	3
+  test_wasm_happy_path
+  test_wasm_happy_path_admin_token
+  test_wasm_happy_path_soroban_token
+contracts/votes/src/lib.rs	34
+  checkpoints::tests::test_add_checkpoint_keeps_entry_for_oldest_voting_ledger
+  checkpoints::tests::test_add_checkpoint_prunes_old_entries
+  checkpoints::tests::test_add_checkpoint_replaces_entries
+  checkpoints::tests::test_add_checkpoint_replaces_same_sequence
+  checkpoints::tests::test_add_checkpoint_vote_ledger_same_as_cur_ledger_skips
+  checkpoints::tests::test_add_supply_checkpoint_needs_write
+  checkpoints::tests::test_add_supply_checkpoint_no_write_empty
+  checkpoints::tests::test_add_user_checkpoint_needs_write_empty
+  checkpoints::tests::test_add_user_checkpoint_no_write_empty
+  checkpoints::tests::test_add_vote_ledger
+  checkpoints::tests::test_add_vote_ledger_from_empty
+  checkpoints::tests::test_add_vote_ledger_out_of_order
+  checkpoints::tests::test_add_vote_ledger_prunes
+  checkpoints::tests::test_add_vote_ledger_same_ledger
+  checkpoints::tests::test_add_vote_ledger_underflow_math
+  checkpoints::tests::test_checkpoint_data_amount_negative - should panic
+  checkpoints::tests::test_checkpoint_data_amount_too_large - should panic
+  checkpoints::tests::test_checkpoint_data_conversion
+  checkpoints::tests::test_upper_lookup
+  checkpoints::tests::test_upper_lookup_empty
+  emissions::tests::test_claim_emissions
+  emissions::tests::test_claim_emissions_already_updated_and_delegated
+  emissions::tests::test_claim_no_accrual
+  emissions::tests::test_claim_no_config
+  emissions::tests::test_set_emissions_init
+  emissions::tests::test_set_emissions_update_expired
+  emissions::tests::test_set_emissions_update_ongoing
+  emissions::tests::test_update_emissions
+  emissions::tests::test_update_emissions_config_expires
+  emissions::tests::test_update_emissions_no_balance
+  emissions::tests::test_update_emissions_no_config
+  emissions::tests::test_update_emissions_no_starting_balance_no_accrual
+  emissions::tests::test_update_emissions_no_update_data_still_updates_user
+  emissions::tests::test_update_emissions_no_user_data_with_balance_accrues

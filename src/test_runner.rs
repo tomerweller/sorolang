@@ -19,7 +19,7 @@ use crate::{
 use sha2::{Digest, Sha256};
 use soroban_env_host::{
     AddressObject, ContractFunctionSet, Env, EnvBase, Host, HostError, Symbol, TryFromVal, Val,
-    xdr::*,
+    events::HostEvent, xdr::*,
 };
 use std::{
     cell::{Cell, RefCell},
@@ -195,19 +195,38 @@ fn matches_type(c: &crate::ir::Contract, v: &ScVal, ty: &Type) -> bool {
         ) => true,
 
         (Type::Named(name), ScVal::Map(Some(items))) => c.records.get(name).is_some_and(|fields| {
-            fields.len() == items.len()
-                && fields.iter().all(|(name, t)| {
-                    items.iter().any(|e| {
-                        matches!(&e.key, ScVal::Symbol(s) if s.to_utf8_string_lossy()==*name)
-                            && matches_type(c, &e.val, t)
+            if c.exact_record(name) {
+                fields.len() == items.len()
+                    && fields.iter().all(|(name, t)| {
+                        items.iter().any(|e| {
+                            matches!(&e.key, ScVal::Symbol(s) if s.0.as_slice()==name.as_bytes())
+                                && matches_type(c, &e.val, t)
+                        })
                     })
-                })
+            } else {
+                items.iter().all(|e| matches!(&e.key, ScVal::Symbol(_)))
+                    && fields.iter().all(|(name, t)| {
+                        match items.iter().find(|e| {
+                            matches!(&e.key, ScVal::Symbol(s) if s.0.as_slice()==name.as_bytes())
+                        }) {
+                            Some(e) => matches_type(c, &e.val, t),
+                            None => matches_type(c, &ScVal::Void, t),
+                        }
+                    })
+            }
         }),
         (Type::Named(name), ScVal::U32(n)) => {
             matches!(c.schemas.get(name), Some(syntax::Schema::Numeric(cases)) if cases.iter().any(|(_,code)| code==n))
         }
         _ => scalar_type(v).as_ref() == Some(ty),
     }
+}
+fn valid_args(c: &crate::ir::Contract, args: &[ScVal], params: &[(String, Type)]) -> bool {
+    args.len() == params.len()
+        && args
+            .iter()
+            .zip(params)
+            .all(|(v, (_, ty))| matches_type(c, v, ty))
 }
 pub fn instance_key(id: &ContractId) -> Rc<LedgerKey> {
     Rc::new(LedgerKey::ContractData(LedgerKeyContractData {
@@ -419,12 +438,15 @@ impl ContractFunctionSet for Adversary {
     }
 }
 
-type MockFailure = Rc<RefCell<Option<(ExpectationFailure, String)>>>;
+struct MockFailure {
+    expectation: Option<ExpectationFailure>,
+    message: String,
+}
 
 struct Mock {
     registered_at: usize,
     calls: RefCell<VecDeque<Expected>>,
-    failure: MockFailure,
+    failure: Rc<RefCell<Option<MockFailure>>>,
 }
 impl ContractFunctionSet for Mock {
     fn call(&self, func: &Symbol, h: &Host, args: &[Val]) -> Option<Val> {
@@ -445,7 +467,18 @@ impl ContractFunctionSet for Mock {
             if next.result == ScVal::Error(ScError::WasmVm(ScErrorCode::InvalidAction)) {
                 panic!("mock contract panicked")
             }
-            return Val::try_from_val(h, &next.result).ok();
+            // A conversion error is a test setup failure. Returning None
+            // alone would let the caller catch it as a missing export.
+            return Val::try_from_val(h, &next.result)
+                .inspect_err(|e| {
+                    self.failure
+                        .borrow_mut()
+                        .get_or_insert_with(|| MockFailure {
+                            expectation: None,
+                            message: format!("invalid mock response for {}: {e:?}", next.method),
+                        });
+                })
+                .ok();
         }
         let ScVal::Symbol(actual) = &method else {
             return None;
@@ -455,16 +488,16 @@ impl ContractFunctionSet for Mock {
             expected: expected.map(|next| next.method),
             actual: actual.to_utf8_string_lossy(),
         };
-        self.failure.borrow_mut().get_or_insert_with(|| {
-            (
-                kind,
-                format!(
+        self.failure
+            .borrow_mut()
+            .get_or_insert_with(|| MockFailure {
+                expectation: Some(kind),
+                message: format!(
                     "unexpected mock call {} {}",
                     format_scval(&method),
                     format_scvals(&got)
                 ),
-            )
-        });
+            });
         None
     }
 }
@@ -482,9 +515,72 @@ enum Invocation<'a> {
     Dependency(&'a [u8]),
 }
 
+#[test]
+fn ordinary_observations_reject_shadow_exhaustion() {
+    let root = Path::new(".");
+    let p =
+        compile_contract(syntax::parse("contract C { pub fn ping() {} }", root).unwrap()).unwrap();
+    for (cpu, mem, flag) in [
+        (1, 40 * 1024 * 1024, "shadow_cpu=true"),
+        (100_000_000, 1, "shadow_memory=true"),
+    ] {
+        let mut t = Test::new(&p.wasm, &p.schema, root).unwrap();
+        t.h.set_shadow_budget_limits(cpu, mem).unwrap();
+        assert!(t.upload("upload", &p.wasm).unwrap_err().contains(flag));
+        for mode in [CallMode::Normal, CallMode::Try, CallMode::ExpectFail] {
+            t = Test::new(&p.wasm, &p.schema, root).unwrap();
+            let id = t.current.clone();
+            t.invoke(&id, None, &[], CallMode::Normal).unwrap();
+            t.h.set_shadow_budget_limits(cpu, mem).unwrap();
+            let error = t.invoke(&id, Some("ping"), &[], mode).unwrap_err();
+            assert!(error.contains(flag), "{error}");
+            assert_eq!(t.calls.len(), 1);
+        }
+    }
+}
+
+#[test]
+fn duplicate_custom_deployment_preserves_the_occupied_instance_and_code_roles() {
+    let root = Path::new(".");
+    let p =
+        compile_contract(syntax::parse("contract C { pub fn ping() {} }", root).unwrap()).unwrap();
+    let foreign = crate::compile("contract D { pub fn pong() {} }").unwrap();
+    let mut t = Test::new(&p.wasm, &p.schema, root).unwrap();
+    let id = fixture_contract(7);
+    t.deploy_dependency(&id, &foreign, &[], CallMode::Normal)
+        .unwrap();
+    let before = t.h.get_stored_entries().unwrap();
+    for mode in [CallMode::Try, CallMode::ExpectFail] {
+        assert_eq!(
+            t.invoke(&id, None, &[], mode).unwrap(),
+            ScVal::Error(ScError::Storage(ScErrorCode::ExistingValue))
+        );
+        assert_eq!(t.h.get_stored_entries().unwrap(), before);
+        assert!(t.root_hash.is_none() && !t.has_instance(&t.current).unwrap());
+        assert_eq!(t.calls.len(), 1);
+        assert!(t.resources.is_none());
+    }
+    #[cfg(feature = "meter-harness")]
+    {
+        t.paired_meter = true;
+        assert!(
+            t.invoke(&id, None, &[], CallMode::ExpectFail)
+                .unwrap_err()
+                .contains("cannot meter duplicate")
+        );
+        assert_eq!(t.calls.len(), 1);
+    }
+}
+
+// A shrink may change inputs, but cannot move a caught error to another call.
+type Rejection = (usize, String, soroban_env_common::Error);
+
 #[derive(PartialEq)]
 enum ExpectationFailure {
-    Assertion,
+    Assertion {
+        operands: [Option<ScError>; 2],
+        rejections: Vec<Rejection>,
+    },
     Rejected(String, soroban_env_common::Error),
     Succeeded(String),
     UnexpectedMock {
@@ -501,10 +597,8 @@ enum ExpectationFailure {
 #[derive(Default)]
 pub struct InvocationTracker {
     finished: Cell<bool>,
-    #[cfg(feature = "meter-harness")]
     pub recording: Cell<bool>,
-    #[cfg(feature = "meter-harness")]
-    pub entries: RefCell<Vec<String>>,
+    pub entries: RefCell<Vec<SorobanAuthorizationEntry>>,
 }
 
 pub struct Test<'a> {
@@ -522,8 +616,9 @@ pub struct Test<'a> {
     discarded: bool,
     site: usize,
     expectation_failed: Option<ExpectationFailure>,
+    rejections: Vec<Rejection>,
     pub calls: Vec<trace::Call>,
-    calls_at_reset: usize,
+    observation_start: usize,
     #[cfg(feature = "meter-harness")]
     pub entries: Option<harness::Entries>,
     pub h: Host,
@@ -534,9 +629,9 @@ pub struct Test<'a> {
     schema: &'a crate::ir::Contract,
     vars: BTreeMap<String, Binding>,
     mocks: BTreeMap<ContractId, Rc<Mock>>,
-    mock_failure: MockFailure,
+    mock_failure: Rc<RefCell<Option<MockFailure>>>,
     pub current: ContractId,
-    deployed: bool,
+    pub diagnostics: Vec<HostEvent>,
     // Receiver whose pre-call implementation matches the test declarations.
     local_call: Option<LocalCall<'a>>,
     events: Vec<ScVal>,
@@ -544,19 +639,43 @@ pub struct Test<'a> {
     resources: Option<soroban_env_host::InvocationResources>,
 }
 impl<'a> Test<'a> {
+    fn public_method(&self, name: &str) -> Option<&'a crate::ir::Func> {
+        self.schema
+            .functions
+            .iter()
+            .find(|f| f.public && f.name == name)
+    }
+
     // Mutation reports credit failed test expectations, not evaluator or
     // harness errors. Record the distinction before formatting diagnostics.
     fn failed<T>(&mut self, kind: ExpectationFailure, message: impl Into<String>) -> Result<T> {
         self.expectation_failed = Some(kind);
         Err(message.into())
     }
+    fn register_test_contract(
+        &self,
+        id: &ContractId,
+        contract: Rc<dyn ContractFunctionSet>,
+    ) -> Result<()> {
+        if self.has_instance(id)? {
+            return Err(format!("contract address already occupied: {id}"));
+        }
+        let h = &self.h;
+        let prev_auth = h.snapshot_auth_manager().map_err(err)?;
+        let pending = self.tracker.entries.take();
+        let result = h
+            .register_test_contract(object(h, id)?, contract)
+            .map_err(err);
+        let restored = h.set_auth_manager(prev_auth).map_err(err);
+        self.tracker.entries.replace(pending);
+        restored?;
+        result
+    }
     fn adversary(&self, id: &ContractId, mode: &str) -> Result<()> {
         if !matches!(mode, "noop" | "malformed" | "reject" | "trap") {
             return Err("expected noop, malformed, reject or trap".into());
         }
-        self.h
-            .register_test_contract(object(&self.h, id)?, Rc::new(Adversary(mode.into())))
-            .map_err(err)
+        self.register_test_contract(id, Rc::new(Adversary(mode.into())))
     }
     pub fn new(wasm: &'a [u8], schema: &'a crate::ir::Contract, root: &'a Path) -> Result<Self> {
         let tracker = Rc::default();
@@ -578,8 +697,9 @@ impl<'a> Test<'a> {
             discarded: false,
             site: 0,
             expectation_failed: None,
+            rejections: vec![],
             calls: vec![],
-            calls_at_reset: 0,
+            observation_start: 0,
             #[cfg(feature = "meter-harness")]
             entries: None,
             h,
@@ -591,7 +711,7 @@ impl<'a> Test<'a> {
             vars: BTreeMap::new(),
             mocks: BTreeMap::new(),
             mock_failure: Default::default(),
-            deployed: false,
+            diagnostics: vec![],
             local_call: None,
             events: vec![],
             auth: vec![],
@@ -609,7 +729,6 @@ impl<'a> Test<'a> {
                 tracker.finished.set(true);
                 // Host testutils resets entries at this boundary, retaining
                 // the mode even on rollback. A rejected symbol has no frame.
-                #[cfg(feature = "meter-harness")]
                 tracker.entries.borrow_mut().clear();
             }
         })))
@@ -618,38 +737,35 @@ impl<'a> Test<'a> {
     }
     pub fn mock_auth(&self) -> Result<()> {
         self.h.switch_to_recording_auth(false).map_err(err)?;
-        #[cfg(feature = "meter-harness")]
-        {
-            self.tracker.recording.set(true);
-            self.tracker.entries.borrow_mut().clear();
-        }
+        self.tracker.recording.set(true);
+        self.tracker.entries.borrow_mut().clear();
         Ok(())
     }
     pub fn enforce_auth(&self, entries: Vec<SorobanAuthorizationEntry>) -> Result<()> {
-        #[cfg(feature = "meter-harness")]
-        let supplied = entries.iter().map(harness::xdr).collect();
-        self.h.set_authorization_entries(entries).map_err(err)?;
-        #[cfg(feature = "meter-harness")]
-        {
-            self.tracker.recording.set(false);
-            self.tracker.entries.replace(supplied);
-        }
+        self.h
+            .set_authorization_entries(entries.clone())
+            .map_err(err)?;
+        self.tracker.recording.set(false);
+        self.tracker.entries.replace(entries);
         Ok(())
     }
-    pub fn has_instance(&self, id: &ContractId) -> Result<bool> {
-        Ok(self
-            .h
-            .get_ledger_entry(&instance_key(id))
-            .map_err(err)?
-            .is_some())
+    fn stored_instance(&self, id: &ContractId) -> Result<Option<Rc<LedgerEntry>>> {
+        // A ledger read can restore an archived instance and change its TTL.
+        let key = instance_key(id);
+        let entries = self.h.get_stored_entries().map_err(err)?;
+        Ok(entries
+            .into_iter()
+            .find(|(k, _)| *k == key)
+            .and_then(|(_, entry)| entry.map(|(value, _)| value)))
     }
-    pub fn upload(&self, wasm: &[u8]) -> Result<Hash> {
+    pub fn has_instance(&self, id: &ContractId) -> Result<bool> {
+        Ok(self.stored_instance(id)?.is_some())
+    }
+    fn upload(&self, name: &str, wasm: &[u8]) -> Result<Hash> {
         let h = &self.h;
-        let hash = h
-            .upload_wasm(h.bytes_new_from_slice(wasm).map_err(err)?)
-            .map_err(err)?;
-        #[cfg(feature = "meter-harness")]
-        self.check_observation_budget("upload", None)?;
+        let result = h.upload_wasm(h.bytes_new_from_slice(wasm).map_err(err)?);
+        self.check_observation_budget(name, result.as_ref().err())?;
+        let hash = result.map_err(|e| format!("{name}: {e:?}"))?;
         let mut bytes = [0; 32];
         h.bytes_copy_to_slice(hash, 0.into(), &mut bytes)
             .map_err(err)?;
@@ -658,12 +774,13 @@ impl<'a> Test<'a> {
     fn install(
         &mut self,
         id: &ContractId,
+        source_deployment: bool,
         code: Hash,
         args: &[ScVal],
         #[cfg(feature = "meter-harness")] inputs: &mut harness::Inputs,
     ) -> Result<std::result::Result<(), HostError>> {
         let h = &self.h;
-        if *id == default_contract_id(h)? {
+        if source_deployment {
             // Deploy the default target through the real CreateContractV2 host
             // function using the transaction source account so pre-22 and
             // post-22 modules alike run metered creation without leaving a
@@ -678,14 +795,11 @@ impl<'a> Test<'a> {
             h.switch_to_recording_auth_inherited_from_snapshot(&prev_auth)
                 .map_err(err)?;
             #[cfg(feature = "meter-harness")]
-            let pending = {
-                inputs.source_deployment();
-                self.tracker.entries.take()
-            };
+            inputs.source_deployment();
+            let pending = self.tracker.entries.take();
             let upload = h.get_detailed_last_invocation_resources();
             let outcome = h.invoke_function(create);
             h.set_auth_manager(prev_auth).map_err(err)?;
-            #[cfg(feature = "meter-harness")]
             self.tracker.entries.replace(pending);
             h.remove_source_account().map_err(err)?;
             self.resources = match (upload, h.get_detailed_last_invocation_resources()) {
@@ -726,7 +840,6 @@ impl<'a> Test<'a> {
                 }),
             }),
         };
-        let old = h.get_ledger_entry(&key).map_err(err)?;
         let args = values(h, args)?;
         let ttl = h
             .with_ledger_info(|li| {
@@ -748,7 +861,7 @@ impl<'a> Test<'a> {
             _ => None,
         };
         if result.is_err() {
-            h.setup_storage_entry(key, old, soroban_env_host::storage::AccessType::ReadWrite)
+            h.setup_storage_entry(key, None, soroban_env_host::storage::AccessType::ReadWrite)
                 .map_err(err)?;
         }
         Ok(result)
@@ -769,21 +882,14 @@ impl<'a> Test<'a> {
         }
         let path = dependency_path(self.root, name)?;
         let src = read_dependency(&path)?;
-        let (contract, sources) = syntax::parse_with_sources(&src, path.parent().unwrap())
-            .map_err(|(sources, (at, msg))| format!("{name}:{}", sources.format(at, &msg)))?;
-        compile_contract(contract)
-            .map(|program| program.wasm)
-            .map_err(|(at, msg)| format!("{name}:{}", sources.format(at, &msg)))
+        Source::new(&src, path.parent().unwrap())
+            .compile()
+            .map_err(|msg| format!("{name}:{msg}"))
     }
     pub fn upload_dependency(&self, name: &str) -> Result<ScVal> {
         let wasm = self.dependency(name)?;
-        let hash = self
-            .h
-            .upload_wasm(self.h.bytes_new_from_slice(&wasm).map_err(err)?)
-            .map_err(err)?;
-        #[cfg(feature = "meter-harness")]
-        self.check_observation_budget(name, None)?;
-        ScVal::try_from_val(&self.h, &hash.to_val()).map_err(err)
+        let hash = self.upload(name, &wasm)?;
+        Ok(ScVal::Bytes(hash.0.to_vec().try_into().map_err(err)?))
     }
     pub fn deploy_dependency(
         &mut self,
@@ -794,15 +900,11 @@ impl<'a> Test<'a> {
     ) -> Result<ScVal> {
         self.execute(id, Invocation::Dependency(wasm), args, mode)
     }
-    #[cfg(feature = "meter-harness")]
     pub fn check_observation_budget(
         &self,
         name: &str,
         error: Option<&HostError>,
     ) -> Result<[bool; 4]> {
-        if !self.paired_meter && self.paired_children.is_none() {
-            return Ok([false; 4]);
-        }
         // Recording auth can propagate a shadow error, while debug-only
         // identity, I/O and event snapshots can silently return defaults.
         // A real budget rejection alone is still a measurable outcome.
@@ -833,13 +935,9 @@ impl<'a> Test<'a> {
     // An unmetered fixture call or a callback probe can lack a snapshot of
     // the receiver. Inspect the stored code without restoring expired state.
     fn installed_code(&self, id: &ContractId) -> Result<Option<Hash>> {
-        let key = instance_key(id);
-        let entries = self.h.get_stored_entries().map_err(err)?;
-        Ok(entries.into_iter().find_map(|(k, entry)| {
-            if k != key {
-                return None;
-            }
-            match &entry?.0.data {
+        Ok(self
+            .stored_instance(id)?
+            .and_then(|entry| match &entry.data {
                 LedgerEntryData::ContractData(ContractDataEntry {
                     val:
                         ScVal::ContractInstance(ScContractInstance {
@@ -849,8 +947,16 @@ impl<'a> Test<'a> {
                     ..
                 }) => Some(hash.clone()),
                 _ => None,
-            }
-        }))
+            }))
+    }
+
+    fn clear_observations(&mut self) {
+        self.local_call = None;
+        self.diagnostics.clear();
+        self.events.clear();
+        self.auth.clear();
+        self.observation_start = self.calls.len();
+        self.resources = None;
     }
 
     fn execute(
@@ -860,19 +966,36 @@ impl<'a> Test<'a> {
         args: &[ScVal],
         mode: CallMode,
     ) -> Result<ScVal> {
+        let paired = self.paired_meter;
+        #[cfg(feature = "meter-harness")]
+        let paired = paired || self.paired_children.is_some() || self.raw.is_some();
+        // A custom ID has no CreateContractV2 preimage. Check occupancy before
+        // upload or changing the root code role. Never meter a synthetic error.
+        let deployment = !matches!(action, Invocation::Method(_));
+        let source_deployment = deployment && *id == default_contract_id(&self.h)?;
+        if deployment && !source_deployment && self.has_instance(id)? {
+            if paired {
+                return Err(format!("cannot meter duplicate custom deployment at {id}"));
+            }
+            self.clear_observations();
+            let error = soroban_env_common::Error::from_type_and_code(
+                ScErrorType::Storage,
+                ScErrorCode::ExistingValue,
+            );
+            return self.finish_invocation("__constructor", Err(error.into()), mode);
+        }
         // Only deployment requests install instances. A symbol supplied by
         // the test must pass the host's reserved-name checks.
         // Upload is setup, outside the constructor's rollback boundary.
         let (name, deployed_code) = match action {
             Invocation::Method(name) => (name, None),
             Invocation::Deploy => {
-                let code = self.upload(self.wasm)?;
+                let code = self.upload("upload", self.wasm)?;
                 self.root_hash = Some(code.clone());
                 ("__constructor", Some(code))
             }
-            Invocation::Dependency(wasm) => ("__constructor", Some(self.upload(wasm)?)),
+            Invocation::Dependency(wasm) => ("__constructor", Some(self.upload("upload", wasm)?)),
         };
-        let deployment = deployed_code.is_some();
         #[cfg(feature = "meter-harness")]
         if self.paired_children.is_some() {
             // Keep every physical code key until the full role table is known.
@@ -906,11 +1029,18 @@ impl<'a> Test<'a> {
             _ => self.installed_code(id)?,
         };
         self.tracker.finished.set(false);
+        // Capture credentials before the host consumes them. Deployments can't
+        // witness denial: source accounts use recording, and the host wraps
+        // constructor failures at custom addresses in Context(InvalidAction).
+        let deny_auth = !deployment
+            && !self.tracker.recording.get()
+            && self.tracker.entries.borrow().is_empty();
         #[cfg(feature = "meter-harness")]
         let mut inputs = harness::Inputs::capture(self, id, args);
         let result = if let Some(code) = &deployed_code {
             self.install(
                 id,
+                source_deployment,
                 code.clone(),
                 args,
                 #[cfg(feature = "meter-harness")]
@@ -933,21 +1063,26 @@ impl<'a> Test<'a> {
         }
         // reset() clears both real and shadow counters. Check before
         // interpreting Try/ExpectFail or decoding any nested observations.
-        #[cfg(feature = "meter-harness")]
-        let exceeded = self.check_observation_budget(name, result.as_ref().err())?;
+        let _exceeded = self.check_observation_budget(name, result.as_ref().err())?;
         #[cfg(feature = "meter-harness")]
         if let Some(raw) = &mut self.raw {
-            raw.exceeded = Some(exceeded);
-            raw.diagnostics.clear();
+            raw.exceeded = Some(_exceeded);
         }
         self.events.clear();
+        self.diagnostics.clear();
         // The host has finalized the invocation meter. Charge trace inspection
         // separately so an exhausted call can still be observed and checked
         // for rollback. reset() clears consumption, preserving both limits.
         h.with_budget(|budget| budget.reset()).map_err(err)?;
         #[cfg(feature = "meter-harness")]
         let inputs = inputs.with_limits(h);
-        for e in h.get_contract_events().map_err(err)?.0 {
+        // Keep diagnostics from the same event snapshot, including failed calls.
+        // A later setup upload replaces the host's event buffer.
+        for e in h.get_events().map_err(err)?.0 {
+            if e.event.type_ == ContractEventType::Diagnostic {
+                self.diagnostics.push(e);
+                continue;
+            }
             if e.failed_call || e.event.type_ != ContractEventType::Contract {
                 continue;
             }
@@ -964,6 +1099,9 @@ impl<'a> Test<'a> {
         } else {
             vec![]
         };
+        // Converting diagnostics to XDR also uses the shadow budget. Reject
+        // a truncated snapshot before recording the invocation as evidence.
+        self.check_observation_budget(name, result.as_ref().err())?;
         #[cfg(feature = "meter-harness")]
         if let Some(raw) = &mut self.raw {
             raw.auth.clone_from(&auth);
@@ -977,12 +1115,7 @@ impl<'a> Test<'a> {
                 Some(root) => code == root,
                 None => code.0 == <[u8; 32]>::from(Sha256::digest(self.wasm)),
             })
-            .and_then(|_| {
-                self.schema
-                    .functions
-                    .iter()
-                    .find(|f| f.public && f.name == name)
-            })
+            .and_then(|_| self.public_method(name))
             .map(|method| LocalCall {
                 id: id.clone(),
                 method,
@@ -1005,12 +1138,23 @@ impl<'a> Test<'a> {
                 #[cfg(feature = "meter-harness")]
                 self.raw.as_mut().map(|r| &mut r.after),
             )?;
-            if result.is_err()
-                && (prior.storage != after.storage
-                    || prior.implementation != after.implementation
-                    || prior.code != after.code)
-            {
-                return Err(format!("{name}: failed invocation changed storage"));
+            if result.is_err() {
+                if !self.events.is_empty() {
+                    return Err(format!("{name}: failed invocation emitted events"));
+                }
+                // Paired journals require identical snapshots even on expiry.
+                if prior != after {
+                    let reads = self.resources.as_ref().map_or(0, |r| r.disk_read_entries);
+                    if paired
+                        || !h
+                            .with_ledger_info(|li| {
+                                Ok(prior.only_restored(&after, li, self.root_hash.as_ref(), reads))
+                            })
+                            .map_err(err)?
+                    {
+                        return Err(format!("{name}: failed invocation changed storage"));
+                    }
+                }
             }
             let implementation = deployed_code.or(prior.implementation);
             self.calls.push(trace::Call {
@@ -1027,10 +1171,10 @@ impl<'a> Test<'a> {
                 #[cfg(feature = "meter-harness")]
                 inputs,
                 #[cfg(feature = "meter-harness")]
-                exceeded,
+                exceeded: _exceeded,
                 #[cfg(feature = "meter-harness")]
-                nested: if self.paired_children.is_some() {
-                    harness::nested(h)?
+                nested: if self.paired_children.is_some() || self.raw.is_some() {
+                    harness::nested(h, &self.diagnostics)?
                 } else {
                     vec![]
                 },
@@ -1044,6 +1188,7 @@ impl<'a> Test<'a> {
                 resources: self.resources.clone(),
                 id: id.clone(),
                 deployment,
+                deny_auth,
                 success: result.is_ok(),
                 before: prior.storage,
                 before_code: prior.code,
@@ -1085,11 +1230,16 @@ impl<'a> Test<'a> {
     ) -> Result<ScVal> {
         // Even if the contract caught a mock rejection, fail at the invoking
         // expression before `fails` or `try_call` can consume the host result.
-        if let Some((kind, message)) = self.mock_failure.take() {
-            return self.failed(kind, message);
+        if let Some(failure) = self.mock_failure.take() {
+            self.expectation_failed = failure.expectation;
+            return Err(failure.message);
         }
         match (result, mode) {
             (Err(e), CallMode::ExpectFail | CallMode::Try) => {
+                // A caught error can reach an assertion through a binding or
+                // Boolean expression. Some rejections, including an occupied
+                // custom address, happen before a host trace exists.
+                self.rejections.push((self.site, name.into(), e.error));
                 ScVal::try_from_val(&self.h, &Val::from(e.error)).map_err(err)
             }
             (Err(e), CallMode::Normal) => self.failed(
@@ -1104,6 +1254,20 @@ impl<'a> Test<'a> {
                 ScVal::try_from_val(&self.h, &v).map_err(err)
             }
         }
+    }
+    fn failed_assertion(&mut self, left: &ScVal, right: &ScVal, message: String) -> Result<()> {
+        let rejections = std::mem::take(&mut self.rejections);
+        let operands = [left, right].map(|v| match v {
+            ScVal::Error(e) => Some(e.clone()),
+            _ => None,
+        });
+        self.failed(
+            ExpectationFailure::Assertion {
+                operands,
+                rejections,
+            },
+            message,
+        )
     }
     pub fn step(&mut self, s: &Expr) -> Result<()> {
         use syntax::{BinaryOp, ExprKind};
@@ -1135,7 +1299,7 @@ impl<'a> Test<'a> {
             }
             ExprKind::Assert(e)
                 if let ExprKind::Binary {
-                    op: BinaryOp::Eq,
+                    op: op @ (BinaryOp::Eq | BinaryOp::Ne),
                     left,
                     right,
                 } = &e.kind =>
@@ -1147,16 +1311,24 @@ impl<'a> Test<'a> {
                 let end = self.calls.len();
                 let expected = self.binding(right)?;
                 let (actual, expected) = actual.comparable(expected, self.schema)?;
-                if actual != expected {
-                    return self.failed(
-                        ExpectationFailure::Assertion,
+                let equality = *op == BinaryOp::Eq;
+                if (actual == expected) != equality {
+                    let message = if equality {
                         format!(
                             "{} returned {}, expected {}",
                             eval::expr_label(left),
                             format_scval(&actual),
                             format_scval(&expected)
-                        ),
-                    );
+                        )
+                    } else if let ScVal::Error(e) = &actual {
+                        format!("assertion failed: both sides equal Error({e:?})")
+                    } else {
+                        "assertion failed: Bool(false)".into()
+                    };
+                    return self.failed_assertion(&actual, &expected, message);
+                }
+                if !equality {
+                    return Ok(());
                 }
                 // A direct assertion gives a stronger oracle than the call mode.
                 // Do not credit an enclosing expression's result to a nested call.
@@ -1175,6 +1347,7 @@ impl<'a> Test<'a> {
                     if matches!(
                         expr.kind,
                         ExprKind::Call { .. }
+                            | ExprKind::TryCall { .. }
                             | ExprKind::NamespacedCall { .. }
                             | ExprKind::InterfaceCall { .. }
                     ) && expr.at == call.expectation.0
@@ -1186,8 +1359,9 @@ impl<'a> Test<'a> {
             ExprKind::Assert(e) => {
                 let v = self.eval(e)?;
                 if v != ScVal::Bool(true) {
-                    return self.failed(
-                        ExpectationFailure::Assertion,
+                    return self.failed_assertion(
+                        &v,
+                        &ScVal::Bool(true),
                         format!("assertion failed: {}", format_scval(&v)),
                     );
                 }
@@ -1290,7 +1464,9 @@ fn suite_path(path: &Path) -> Result<std::path::PathBuf> {
     Ok(path)
 }
 
-pub fn read_suite(path: &Path) -> Result<syntax::SuiteSource> {
+// All verification modes reject a dangling or out-of-tree companion. Only
+// commands that execute host tests need to open the companion itself.
+fn read_contract(path: &Path) -> Result<(String, Option<std::path::PathBuf>)> {
     let src = std::fs::read_to_string(path).map_err(err)?;
     let tests = path.with_extension("test.soro");
     let sidecar = match std::fs::symlink_metadata(&tests) {
@@ -1310,30 +1486,40 @@ pub fn read_suite(path: &Path) -> Result<syntax::SuiteSource> {
                     tests.display()
                 ));
             }
-            Some(std::fs::read_to_string(target).map_err(|e| format!("{}: {e}", tests.display()))?)
+            Some(target)
         }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
         Err(e) => return Err(err(e)),
     };
-    Ok(syntax::SuiteSource::new(src, sidecar.as_deref()))
+    Ok((src, sidecar))
+}
+pub fn read_suite(path: &Path) -> Result<syntax::SuiteSource> {
+    let (src, companion) = read_contract(path)?;
+    let tests = companion
+        .map(std::fs::read_to_string)
+        .transpose()
+        .map_err(|e| format!("{}: {e}", path.with_extension("test.soro").display()))?;
+    Ok(syntax::SuiteSource::new(src, tests.as_deref()))
 }
 pub struct Program {
     pub wasm: Vec<u8>,
     pub schema: crate::ir::Contract,
-    checks: verification::observe::Checks,
+    checks: std::sync::Arc<verification::observe::Checks>,
 }
 pub fn compile_contract(c: syntax::Contract) -> crate::Result<Program> {
     let ir = crate::ir::check(crate::modules::expand(c)?)?;
-    release(ir).map(|(program, _)| program)
+    Ok(Program::from_release(crate::certora::Release::new(ir, false)?).0)
 }
-fn release(ir: crate::ir::Typed) -> crate::Result<(Program, crate::guarantees::Guarantees)> {
-    let guarantees = crate::guarantees::extract(&ir);
-    let program = Program {
-        wasm: crate::backend::emit(&ir)?,
-        checks: verification::observe::Checks::new(&guarantees),
-        schema: ir.contract,
-    };
-    Ok((program, guarantees))
+impl Program {
+    fn from_release(release: crate::certora::Release) -> (Self, crate::guarantees::Guarantees) {
+        let (wasm, schema, guarantees) = release.into_parts();
+        let program = Self {
+            wasm,
+            schema,
+            checks: verification::observe::Checks::new(&guarantees).into(),
+        };
+        (program, guarantees)
+    }
 }
 struct Suite<'a> {
     program: Program,
@@ -1351,18 +1537,20 @@ impl<'a> Suite<'a> {
         root: &'a Path,
         input: &'a syntax::SuiteSource,
         ast: syntax::SuiteAst,
-        retain_for_mutation: bool,
-        inspect: impl FnOnce(&crate::ir::Typed, &crate::diagnostic::SourceMap) -> T,
+        options: &verification::Options,
+        inspect: impl FnOnce(&crate::certora::Release, &crate::diagnostic::SourceMap) -> T,
     ) -> Result<(Self, crate::guarantees::Guarantees, T)> {
         let sources = ast.sources;
         let diagnostic = |e| input.diagnostic_in(&sources, e);
         let source = crate::modules::expand(ast.contract).map_err(diagnostic)?;
         // Type checking rewrites the contract. Mutations need exactly the
         // imports and expanded policy guards used for this release.
-        let expanded = retain_for_mutation.then(|| source.clone());
+        let expanded = (options.mode == verification::Mode::Deep).then(|| source.clone());
         let ir = crate::ir::check(source).map_err(diagnostic)?;
-        let inspected = inspect(&ir, &sources);
-        let (program, guarantees) = release(ir).map_err(diagnostic)?;
+        let release =
+            crate::certora::Release::new(ir, options.accept_bounded_i128).map_err(diagnostic)?;
+        let inspected = inspect(&release, &sources);
+        let (program, guarantees) = Program::from_release(release);
         let mut fixtures = BTreeMap::new();
         for (name, fixture) in ast.fixtures {
             // Contract-wide errors use offset zero. The base already compiled,
@@ -1385,42 +1573,9 @@ impl<'a> Suite<'a> {
             inspected,
         ))
     }
-    fn cases<'s>(
-        &'s self,
-        mutant: Option<&'s Program>,
-    ) -> impl Iterator<Item = Result<(&'s syntax::TestCase, &'s Program)>> {
-        self.tests
-            .iter()
-            .filter_map(move |case| match &case.fixture {
-                None => Some(Ok((case, mutant.unwrap_or(&self.program)))),
-                Some(_) if mutant.is_some() => None,
-                Some(key) => Some(
-                    self.fixtures
-                        .get(key)
-                        .map(|p| (case, p))
-                        .ok_or_else(|| format!("unknown fixture {key}")),
-                ),
-            })
-    }
 }
 fn run(input: syntax::SuiteSource, root: &Path) -> Result<Vec<String>> {
     let ast = input.parse(root)?;
-    let (suite, _, ()) = Suite::compile(root, &input, ast, false, |_, _| ())?;
-    if suite.tests.is_empty() {
-        return Err("no test blocks found".into());
-    }
-    let mut errors = vec![];
-    let mut names = vec![];
-    for selected in suite.cases(None) {
-        let (case, program) = selected?;
-        names.push(case.label().to_owned());
-        if let Err(e) = suite.run_case(case, program, &mut Default::default()) {
-            errors.push(e)
-        }
-    }
-    if errors.is_empty() {
-        Ok(names)
-    } else {
-        Err(errors.join("\n"))
-    }
+    let (suite, _, ()) = Suite::compile(root, &input, ast, &Default::default(), |_, _| ())?;
+    suite.test()
 }

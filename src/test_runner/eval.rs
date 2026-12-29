@@ -127,6 +127,7 @@ fn storage_class(kind: &ScSymbol) -> Result<StorageClass> {
 pub(super) fn expr_label(e: &Expr) -> String {
     match &e.kind {
         ExprKind::Call { name, .. } => format!("@{name}"),
+        ExprKind::TryCall { method, .. } => format!("try:{method}"),
         ExprKind::NamespacedCall { ns, name, .. } => format!("@{}::{name}", ns.as_str()),
         ExprKind::Ident(name) => name.clone(),
         ExprKind::Binary { op, .. } => op.token().into(),
@@ -175,6 +176,82 @@ pub(super) fn eval_int(lit: &IntLit) -> Result<ScVal> {
 }
 
 impl Test<'_> {
+    fn stored_instance_entry(&self) -> Result<Option<(Rc<LedgerEntry>, Option<u32>)>> {
+        let key = instance_key(&self.current);
+        let entries = self.h.get_stored_entries().map_err(err)?;
+        Ok(entries
+            .into_iter()
+            .find_map(|(k, entry)| (k == key).then_some(entry).flatten()))
+    }
+
+    fn stored_persistent_entry(
+        &self,
+        key: &ScVal,
+    ) -> Result<Option<(Rc<LedgerEntry>, Option<u32>)>> {
+        let target = Rc::new(LedgerKey::ContractData(LedgerKeyContractData {
+            contract: ScAddress::Contract(self.current.clone()),
+            key: key.clone(),
+            durability: ContractDataDurability::Persistent,
+        }));
+        let entries = self.h.get_stored_entries().map_err(err)?;
+        Ok(entries
+            .into_iter()
+            .find_map(|(k, entry)| (k == target).then_some(entry).flatten()))
+    }
+
+    fn stored_value(
+        &self,
+        key: &ScVal,
+        class: StorageClass,
+    ) -> Result<Option<(ScVal, Option<u32>)>> {
+        let entries = self.h.get_stored_entries().map_err(err)?;
+        let sequence: u32 = self.h.get_ledger_sequence().map_err(err)?.into();
+        if class == StorageClass::Instance {
+            let target = Rc::new(LedgerKey::ContractData(LedgerKeyContractData {
+                contract: ScAddress::Contract(self.current.clone()),
+                key: ScVal::LedgerKeyContractInstance,
+                durability: ContractDataDurability::Persistent,
+            }));
+            return Ok(entries.into_iter().find_map(|(k, entry)| {
+                if k != target {
+                    return None;
+                }
+                let (entry, ttl) = entry?;
+                let LedgerEntryData::ContractData(data) = &entry.data else {
+                    return None;
+                };
+                let ScVal::ContractInstance(instance) = &data.val else {
+                    return None;
+                };
+                let map = instance.storage.as_deref()?;
+                let item = map.iter().find(|item| &item.key == key)?;
+                Some((item.val.clone(), ttl))
+            }));
+        }
+        let target = Rc::new(LedgerKey::ContractData(LedgerKeyContractData {
+            contract: ScAddress::Contract(self.current.clone()),
+            key: key.clone(),
+            durability: ContractDataDurability::try_from(class).map_err(err)?,
+        }));
+        Ok(entries.into_iter().find_map(|(k, entry)| {
+            if k != target {
+                return None;
+            }
+            let (entry, ttl) = entry?;
+            if class == StorageClass::Temporary && ttl.is_some_and(|end| end < sequence) {
+                return None;
+            }
+            let LedgerEntryData::ContractData(data) = &entry.data else {
+                return None;
+            };
+            Some((data.val.clone(), ttl))
+        }))
+    }
+
+    fn missing_storage(code: ScErrorCode) -> HostError {
+        soroban_env_common::Error::from_type_and_code(ScErrorType::Storage, code).into()
+    }
+
     fn storage_op(
         &mut self,
         op: &str,
@@ -182,32 +259,58 @@ impl Test<'_> {
         key: &ScVal,
         value: Option<&ScVal>,
         mode: CallMode,
-    ) -> Result<ScVal> {
+    ) -> Result<Option<ScVal>> {
         let h = &self.h;
+        // The host frame returns a Val. Keep membership separately because
+        // an existing key can hold Void (e.g. a stored `none`).
+        let mut present = true;
+        if matches!(op, helper::read | helper::has | helper::ttl) {
+            let sequence: u32 = h.get_ledger_sequence().map_err(err)?.into();
+            let stored = self.stored_value(key, class)?;
+            let result = match op {
+                helper::has => {
+                    let value = ScVal::Bool(stored.is_some());
+                    Ok(Val::try_from_val(h, &value).map_err(err)?)
+                }
+                helper::read => {
+                    present = stored.is_some();
+                    let value = stored.map_or(ScVal::Void, |(value, _)| value);
+                    Ok(Val::try_from_val(h, &value).map_err(err)?)
+                }
+                helper::ttl => match stored {
+                    Some((_, Some(live))) => {
+                        let value = ScVal::U32(live.saturating_sub(sequence));
+                        Ok(Val::try_from_val(h, &value).map_err(err)?)
+                    }
+                    Some((_, None)) => Err(Self::missing_storage(ScErrorCode::InternalError)),
+                    None => Err(Self::missing_storage(ScErrorCode::MissingValue)),
+                },
+                _ => unreachable!(),
+            };
+            return self
+                .finish_invocation(&format!("@env::{op}"), result, mode)
+                .map(|v| present.then_some(v));
+        }
         let key = Val::try_from_val(h, key).map_err(err)?;
         let value = value
             .map(|v| Val::try_from_val(h, v))
             .transpose()
             .map_err(err)?;
+        let prev_auth = h.snapshot_auth_manager().map_err(err)?;
+        let pending = self.tracker.entries.take();
         let result = h.with_test_contract_frame(
             self.current.clone(),
             Symbol::try_from_val(h, &"fixture").map_err(err)?,
             || match (op, value) {
                 (helper::store, Some(v)) => h.put_contract_data(key, v, class).map(Into::into),
                 (helper::erase, _) => h.del_contract_data(key, class).map(Into::into),
-                (helper::has, _) => h.has_contract_data(key, class).map(Into::into),
-                (helper::ttl, _) => Ok(h
-                    .get_contract_data_live_until_ledger(key, class)?
-                    .saturating_sub(h.get_ledger_sequence()?.into())
-                    .into()),
-                (helper::read, _) if h.has_contract_data(key, class)?.into() => {
-                    h.get_contract_data(key, class)
-                }
-                (helper::read, _) => Ok(Val::VOID.into()),
                 _ => unreachable!(),
             },
         );
+        h.set_auth_manager(prev_auth).map_err(err)?;
+        self.tracker.entries.replace(pending);
         self.finish_invocation(&format!("@env::{op}"), result, mode)
+            .map(|v| present.then_some(v))
     }
 
     pub fn eval(&mut self, e: &Expr) -> Result<ScVal> {
@@ -282,11 +385,18 @@ impl Test<'_> {
                 .collect::<Result<_>>()
                 .map(Binding::sequence),
             ExprKind::Map { entries, .. } => self.eval_map(entries),
-            ExprKind::Index { base, indices } => Ok(self
-                .eval_index(base, indices)?
-                .unwrap_or_else(|| Void.into())),
+            ExprKind::Index { .. } | ExprKind::Inspect { .. } => {
+                Ok(self.eval_optional(e)?.unwrap_or_else(|| Void.into()))
+            }
             ExprKind::Member { base, name, args } => self.eval_member(base, name, args.as_deref()),
             ExprKind::Call { name, args, .. } => self.eval_call(name, args, mode),
+            ExprKind::TryCall { method, args } => {
+                if self.public_method(method).is_none() {
+                    return Err(format!("unknown public method `{method}`"));
+                }
+                let args = self.eval_all(args)?;
+                self.call_current(method, &args, CallMode::Try)
+            }
             ExprKind::NamespacedCall {
                 ns: Namespace::Env,
                 name,
@@ -296,12 +406,9 @@ impl Test<'_> {
                 slot,
                 indices,
                 value,
-            } => self
-                .eval_storage_slot(slot, indices, Some(value))
-                .map(Into::into),
-            ExprKind::Inspect { slot, indices } => {
-                let value = self.eval_storage_slot(slot, indices, None)?;
-                Ok(Binding::typed(value, &self.schema.storage[slot].ty))
+            } => {
+                self.eval_storage_slot(slot, indices, Some(value))?;
+                Ok(Void.into())
             }
             ExprKind::InterfaceCall {
                 try_call: false,
@@ -479,10 +586,12 @@ impl Test<'_> {
     }
 
     fn eval_optional(&mut self, source: &Expr) -> Result<Option<Binding>> {
-        if let ExprKind::Index { base, indices } = &source.kind {
-            self.eval_index(base, indices)
-        } else {
-            Ok(self.binding(source)?.present())
+        match &source.kind {
+            ExprKind::Index { base, indices } => self.eval_index(base, indices),
+            ExprKind::Inspect { slot, indices } => Ok(self
+                .eval_storage_slot(slot, indices, None)?
+                .map(|value| Binding::typed(value, &self.schema.storage[slot].ty))),
+            _ => Ok(self.binding(source)?.present()),
         }
     }
 
@@ -582,7 +691,7 @@ impl Test<'_> {
             }
             _ => return Err(format!("unknown test expression .{name}")),
         }
-        target.checked(self.schema, ty.as_ref())
+        target.checked_update(self.schema, ty.as_ref())
     }
 
     fn eval_call(&mut self, name: &str, raw_args: &[Expr], mode: CallMode) -> Result<Binding> {
@@ -603,9 +712,8 @@ impl Test<'_> {
 
     fn call_current(&mut self, name: &str, args: &[ScVal], mode: CallMode) -> Result<Binding> {
         let id = self.current.clone();
-        if !self.deployed {
+        if !self.has_instance(&id)? {
             self.invoke(&id, None, &[], CallMode::Normal)?;
-            self.deployed = true;
         }
         self.call_at(&id, name, args, mode)
     }
@@ -745,7 +853,7 @@ impl Test<'_> {
         slot_name: &str,
         raw_indices: &[Expr],
         raw_value: Option<&Expr>,
-    ) -> Result<ScVal> {
+    ) -> Result<Option<ScVal>> {
         let slot = self
             .schema
             .storage
@@ -794,12 +902,7 @@ impl Test<'_> {
         let id = self.eval(target)?;
         let args = self.eval_all(raw_args)?;
         let response = raw_response.map(|v| self.eval(v)).transpose()?;
-        if args.len() != f.params.len()
-            || args
-                .iter()
-                .zip(&f.params)
-                .any(|(v, (_, t))| !matches_type(self.schema, v, t))
-        {
+        if !valid_args(self.schema, &args, &f.params) {
             return Err(format!("invalid arguments for {method}"));
         }
         let unit = Type::Unit;
@@ -876,14 +979,8 @@ impl Test<'_> {
                 }))
             }
             (helper::entry_bytes, [key]) => {
-                let key = LedgerKey::ContractData(LedgerKeyContractData {
-                    contract: ScAddress::Contract(self.current.clone()),
-                    key: key.clone(),
-                    durability: ContractDataDurability::Persistent,
-                });
-                let (entry, _) = h
-                    .get_ledger_entry(&Rc::new(key))
-                    .map_err(err)?
+                let (entry, _) = self
+                    .stored_persistent_entry(key)?
                     .ok_or("missing persistent entry")?;
                 Ok(U32(entry.to_xdr(XDR_LIMITS).map_err(err)?.len() as u32))
             }
@@ -909,11 +1006,15 @@ impl Test<'_> {
             (helper::logs, []) => {
                 let topic = symbol("log")?;
                 let mut logs = std::vec::Vec::new();
-                for event in h.get_diagnostic_events().map_err(err)?.0 {
-                    let ContractEventBody::V0(body) = event.event.body;
+                for event in &self.diagnostics {
+                    let ContractEventBody::V0(body) = &event.event.body;
                     if body.topics.as_slice() == std::slice::from_ref(&topic) {
-                        let emitter = event.event.contract_id.ok_or("missing log emitter")?;
-                        logs.push(vector(vec![address(&emitter), body.data])?);
+                        let emitter = event
+                            .event
+                            .contract_id
+                            .as_ref()
+                            .ok_or("missing log emitter")?;
+                        logs.push(vector(vec![address(emitter), body.data.clone()])?);
                     }
                 }
                 vector(logs)
@@ -925,9 +1026,7 @@ impl Test<'_> {
             (helper::diagnostic, [String(needle)]) => {
                 let needle = needle.to_utf8_string_lossy();
                 Ok(Bool(
-                    h.get_diagnostic_events()
-                        .map_err(err)?
-                        .0
+                    self.diagnostics
                         .iter()
                         .any(|event| event.to_string().contains(&needle)),
                 ))
@@ -942,14 +1041,18 @@ impl Test<'_> {
                 Ok(Void)
             }
             (helper::ttl, []) => {
-                let result = h
-                    .get_contract_instance_live_until_ledger(object(h, &self.current)?)
-                    .and_then(|live| {
-                        Ok(live.saturating_sub(h.get_ledger_sequence()?.into()).into())
-                    });
+                let sequence: u32 = h.get_ledger_sequence().map_err(err)?.into();
+                let result = match self.stored_instance_entry()? {
+                    Some((_, Some(live))) => {
+                        let value = ScVal::U32(live.saturating_sub(sequence));
+                        Ok(Val::try_from_val(h, &value).map_err(err)?)
+                    }
+                    Some((_, None)) => Err(Self::missing_storage(ScErrorCode::InternalError)),
+                    None => Err(Self::missing_storage(ScErrorCode::MissingValue)),
+                };
                 self.finish_invocation("@env::ttl", result, mode)
             }
-            (helper::observed, [Symbol(field)]) => self.calls[self.calls_at_reset..]
+            (helper::observed, [Symbol(field)]) => self.calls[self.observation_start..]
                 .last()
                 .ok_or("no recorded invocation")?
                 .observed(&field.to_utf8_string_lossy()),
@@ -992,16 +1095,17 @@ impl Test<'_> {
                 self.enforce_auth(entries)?;
                 Ok(Void)
             }
-            (helper::store, [Symbol(kind), key, value]) => {
-                self.storage_op(name, storage_class(kind)?, key, Some(value), mode)
-            }
+            (helper::store, [Symbol(kind), key, value]) => Ok(self
+                .storage_op(name, storage_class(kind)?, key, Some(value), mode)?
+                .unwrap_or(Void)),
             (helper::erase | helper::read | helper::has | helper::ttl, [Symbol(kind), key]) => {
-                self.storage_op(name, storage_class(kind)?, key, None, mode)
+                Ok(self
+                    .storage_op(name, storage_class(kind)?, key, None, mode)?
+                    .unwrap_or(Void))
             }
             (helper::target, [id]) => {
                 let id = contract_address("env::target", id)?;
                 self.current = id.clone();
-                self.deployed = self.has_instance(id)?;
                 Ok(Void)
             }
             (helper::wasm_hash, [String(path)]) => {
@@ -1028,22 +1132,18 @@ impl Test<'_> {
             }
             (helper::init_at, [id, rest @ ..]) => {
                 let id = contract_address("env::init_at", id)?;
-                self.current = id.clone();
-                let val = self.invoke(id, None, rest, mode)?;
-                self.deployed = mode == CallMode::Normal || self.has_instance(id)?;
-                Ok(val)
+                let previous = std::mem::replace(&mut self.current, id.clone());
+                let result = self.invoke(id, None, rest, mode);
+                if !matches!(result, Ok(Void)) {
+                    self.current = previous;
+                }
+                result
             }
             (helper::invoke_at, [id, Symbol(method), rest @ ..]) => {
                 let id = contract_address("env::invoke_at", id)?;
                 return self.call_at(id, &method.to_utf8_string_lossy(), rest, mode);
             }
-            (helper::init, _) => {
-                let v = self.invoke(&self.current.clone(), None, &args, mode)?;
-                if mode == CallMode::Normal {
-                    self.deployed = true;
-                }
-                Ok(v)
-            }
+            (helper::init, _) => self.invoke(&self.current.clone(), None, &args, mode),
             _ => Err(format!(
                 "unknown helper or invalid arguments for @env::{name}"
             )),
@@ -1109,11 +1209,7 @@ impl Test<'_> {
             } => true,
             // A misspelled helper or method must not pass as a failed
             // invocation just because the host reports a missing export.
-            ExprKind::Call { name, .. } => self
-                .schema
-                .functions
-                .iter()
-                .any(|f| f.public && f.name == *name),
+            ExprKind::Call { name, .. } => self.public_method(name).is_some(),
             _ => false,
         };
         if !catchable {
@@ -1163,13 +1259,8 @@ impl Test<'_> {
         self.h = Self::observed_host(&self.tracker)?;
         self.root_hash = None;
         self.current = default_contract_id(&self.h)?;
-        self.deployed = false;
-        self.local_call = None;
-        self.events.clear();
-        self.auth.clear();
-        self.calls_at_reset = self.calls.len();
+        self.clear_observations();
         self.mocks.clear();
-        self.resources = None;
         Ok(ScVal::Void)
     }
 
@@ -1187,9 +1278,7 @@ impl Test<'_> {
                 calls: Default::default(),
                 failure: self.mock_failure.clone(),
             });
-            self.h
-                .register_test_contract(object(&self.h, id)?, mock.clone())
-                .map_err(err)?;
+            self.register_test_contract(id, mock.clone())?;
             self.mocks.insert(id.clone(), mock);
         }
         self.mocks[id].calls.borrow_mut().push_back(Expected {
@@ -1234,34 +1323,42 @@ impl Test<'_> {
             }
         };
         let h = &self.h;
-        if let Some(account_id) = issuer {
-            let key = LedgerKey::Account(LedgerKeyAccount {
-                account_id: account_id.clone(),
-            });
-            let account = AccountEntry {
-                account_id,
-                balance: 0,
-                flags: flags.unwrap_or(0),
-                home_domain: Default::default(),
-                inflation_dest: None,
-                num_sub_entries: 0,
-                seq_num: SequenceNumber(0),
-                thresholds: Thresholds([1; 4]),
-                signers: Default::default(),
-                ext: AccountEntryExt::V0,
-            };
-            let entry = LedgerEntry {
-                data: LedgerEntryData::Account(account),
-                last_modified_ledger_seq: 0,
-                ext: LedgerEntryExt::V0,
-            };
-            h.add_ledger_entry(&Rc::new(key), &Rc::new(entry), None)
+        let prev_auth = h.snapshot_auth_manager().map_err(err)?;
+        let pending = self.tracker.entries.take();
+        let result = (|| -> Result<ScVal> {
+            if let Some(account_id) = issuer {
+                let key = LedgerKey::Account(LedgerKeyAccount {
+                    account_id: account_id.clone(),
+                });
+                let account = AccountEntry {
+                    account_id,
+                    balance: 0,
+                    flags: flags.unwrap_or(0),
+                    home_domain: Default::default(),
+                    inflation_dest: None,
+                    num_sub_entries: 0,
+                    seq_num: SequenceNumber(0),
+                    thresholds: Thresholds([1; 4]),
+                    signers: Default::default(),
+                    ext: AccountEntryExt::V0,
+                };
+                let entry = LedgerEntry {
+                    data: LedgerEntryData::Account(account),
+                    last_modified_ledger_seq: 0,
+                    ext: LedgerEntryExt::V0,
+                };
+                h.add_ledger_entry(&Rc::new(key), &Rc::new(entry), None)
+                    .map_err(err)?;
+            }
+            let a = h
+                .create_asset_contract(h.bytes_new_from_slice(bytes).map_err(err)?)
                 .map_err(err)?;
-        }
-        let a = h
-            .create_asset_contract(h.bytes_new_from_slice(bytes).map_err(err)?)
-            .map_err(err)?;
-        ScVal::try_from_val(h, &a.to_val()).map_err(err)
+            ScVal::try_from_val(h, &a.to_val()).map_err(err)
+        })();
+        let restored = h.set_auth_manager(prev_auth).map_err(err);
+        self.tracker.entries.replace(pending);
+        restored?;
+        result
     }
 
     fn eval_env_deploy(
@@ -1277,22 +1374,16 @@ impl Test<'_> {
             if id != &self.current {
                 return Err("package deployment is not the selected target".into());
             }
-            let result = self.invoke(id, None, rest, mode)?;
-            self.deployed = mode == CallMode::Normal || self.has_instance(id)?;
-            return Ok(result);
+            return self.invoke(id, None, rest, mode);
         }
         let dependency = (source != "self")
             .then(|| self.dependency(&source))
             .transpose()?;
         let wasm = dependency.as_deref().unwrap_or(self.wasm);
-        let result = if !self.paired_meter && wasm == self.wasm {
-            self.invoke(id, None, rest, mode)?
+        if !self.paired_meter && wasm == self.wasm {
+            self.invoke(id, None, rest, mode)
         } else {
-            self.deploy_dependency(id, wasm, rest, mode)?
-        };
-        if *id == self.current {
-            self.deployed = mode == CallMode::Normal || self.has_instance(id)?;
+            self.deploy_dependency(id, wasm, rest, mode)
         }
-        Ok(result)
     }
 }

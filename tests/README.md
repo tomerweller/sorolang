@@ -9,7 +9,7 @@ the upstream Rust repositories or a Stellar account. Use `cargo test --locked
 | --- | --- |
 | `audit`, `outputs` | Static effects and findings; safe file replacement when output paths alias inputs |
 | `bn254`, `spec` | BN254 G1 host operations against the SDK; specification erasure, validation and runtime observations |
-| `contract`, `--lib translation`, `verification` | Host execution, exported signatures, independent arithmetic translation checks and unified verification |
+| `contract`, `verification` | Host execution, exported signatures and unified verification |
 | `mutation` | Contract mutation reports: test and native spec detections, inferred-only observations, discarded properties and the shared budget for root code, imports and policy guards |
 | `syntax`, `language`, `calls`, `modules` | Types, arithmetic, recoverable calls, module expansion and policy checks |
 | `i128_costs` | Per-invocation CPU and memory limits for signed arithmetic, including full-width operands, wide products and traps. Run with `-- --nocapture` for the individual measurements. |
@@ -17,7 +17,7 @@ the upstream Rust repositories or a Stellar account. Use `cargo test --locked
 | `token`, `nft`, `identity`, `compliance` | Contract behavior and interactions on the host |
 | `upstream` | Native `.test.soro` cases, including local suites, plus exact executed names for the [Stellar and OpenZeppelin inventories](../conformance/README.md#native-soro-tests) |
 | `conformance` | Soro scenarios by default; paired optimized Rust WASM with the [comparison setup](../conformance/README.md) |
-| `correctness` | Arithmetic and branching by default. Opt in to signed authorization, [Blend](../examples/blend/), [AMM](../conformance/README.md#soroswap-and-aquarius) and [protocol](../conformance/README.md#reflector-and-soroban-governor) comparisons, plus [generated and differential checks](../correctness/README.md) |
+| `correctness` | Arithmetic, branching and independent translation checks by default. Opt in to signed authorization, [Blend](../examples/blend/), [AMM](../conformance/README.md#soroswap-and-aquarius) and [protocol](../conformance/README.md#reflector-and-soroban-governor) comparisons, plus [generated and differential checks](../correctness/README.md) |
 | `certora` | Bundle validation by default; opt-in Certora Prover 8.22.0-soro.3 proofs (`--ignored`) covering locked contracts, policies, bitvector tag primitives and negative controls |
 
 The paired invocation tests live in `soro-conformance`. Run them with
@@ -36,7 +36,7 @@ Start with `cargo test --locked --workspace`. Add the relevant rows below from t
 | Rust | `cargo fmt --check` and `cargo clippy --locked --workspace --all-targets -- -D warnings` |
 | Rust API documentation | `RUSTDOCFLAGS="-D missing_docs -D rustdoc::broken_intra_doc_links" cargo doc --no-deps --locked` |
 | Unified verification or `.spec.lock` changes | After the [prover preflight](#check-the-local-prover-environment), run `cargo build --locked` then `python3 tests/verify_ci.py` |
-| Syntax, diagnostics, built-ins, test helpers or reference examples | `cargo build --locked` then `npm --prefix docs run check` ([Node setup](../docs/README.md)) |
+| Syntax, diagnostics, built-ins, test helpers or reference examples | `npm --prefix docs run check` ([Node setup](../docs/README.md)) |
 | Reference pages, links or layout | After the example checks, `npm --prefix docs run build` |
 | Checked IR, guarantees or Certora rule emission | After the [prover preflight](#check-the-local-prover-environment), run `cargo test --locked --test certora -- --ignored` |
 | WASM lowering, host behavior or benchmark inputs | [Differential and mutation checks](../correctness/README.md#reproduce) and [benchmark refresh](../conformance/README.md#refresh-the-comparison) |
@@ -58,6 +58,11 @@ to see host replays, release and mutant hashes, assertions and counterexamples.
 Set `SORO_LINKED_REPORT` to a file path for the JSON evidence that CI uploads
 as `linked-swap`. Both the bundled controls and the proof have a 90-second
 deadline per JVM, with a five-second grace period before forced termination.
+For the main prover, `SORO_CERTORA_WALL_SECS` limits the entire JVM run,
+including startup and report generation. The local default is 3,600 seconds.
+CI allows 1,500 seconds for each PausableToken bundle and 300 seconds for
+other runs. A separate step deadline leaves time to upload failure logs,
+instrumented WASMs and any available reports.
 Soro enables `-Dcvt.soroban.wholeQuery=true`. Full-width inductive bundles
 use `-Dcvt.soroban.scalarDefs=true` and one Z3 configuration with a
 150-second initial budget. The two token jobs also set
@@ -141,6 +146,13 @@ the source and lock before changing the expected inventory.
 The CI controls job runs `tests/proof_ci.py controls` after building the CLI.
 It checks the names of all five host failure tests and 31 ignored Certora
 tests against `CONTROLS`. The proof summary requires both lists of passes.
+The false Tallies postcondition must refute `__certora_method_increment`,
+leave all other verdicts unchanged and prevent the lock check. Both Tallies
+and the token control check the CLI diagnostics and the complete rule map
+from the prover. A timeout or an unrelated failure fails the control.
+Rust negative controls compare the exact set of unexpected verdicts,
+including vacuous witnesses. Missing, extra or inconclusive results and
+inconsistent exit codes leave `ProveError::mismatches` empty.
 
 `python3 tests/verify_ci.py TokenMutations` runs a separate
 PausableToken bundle. The five balance assertions and the existing mint

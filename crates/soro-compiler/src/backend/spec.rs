@@ -112,46 +112,16 @@ pub(super) fn function(c: &Contract, f: &Func) -> Result<Vec<u8>> {
 pub(super) fn definitions(c: &Contract) -> Result<Vec<u8>> {
     // The contract spec describes the public ABI, not compiler temporaries.
     // Follow named types through nested containers, including event-only types.
-    fn enqueue<'a>(work: &mut Vec<&'a str>, ty: &'a Type) {
-        if let Type::Named(name) = ty {
-            work.push(name);
-        }
-        for child in ty.children() {
-            enqueue(work, child);
-        }
-    }
-    let mut visible = std::collections::BTreeSet::new();
-    let mut work = c
-        .public_types
-        .iter()
-        .map(String::as_str)
-        .collect::<Vec<_>>();
+    let declared: Vec<_> = c.public_types.iter().cloned().map(Type::Named).collect();
+    let mut roots: Vec<_> = declared.iter().collect();
     for f in c.functions.iter().filter(|f| f.public) {
-        enqueue(&mut work, &f.output);
-        for (_, t) in &f.params {
-            enqueue(&mut work, t);
-        }
+        roots.push(&f.output);
+        roots.extend(f.params.iter().map(|(_, t)| t));
     }
     for event in c.events.values() {
-        for (_, t) in &event.fields {
-            enqueue(&mut work, t);
-        }
+        roots.extend(event.fields.iter().map(|(_, t)| t));
     }
-    while let Some(t) = work.pop() {
-        if !visible.insert(t) {
-            continue;
-        }
-        if let Some(fields) = c.records.get(t) {
-            for (_, ty) in fields {
-                enqueue(&mut work, ty);
-            }
-        }
-        if let Some(schema) = c.schemas.get(t) {
-            for ty in schema.types() {
-                enqueue(&mut work, ty);
-            }
-        }
-    }
+    let visible = c.named_types(roots, true);
     let mut entries = vec![];
     for (n, schema) in &c.schemas {
         if !visible.contains(n.as_str()) {

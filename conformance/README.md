@@ -563,6 +563,14 @@ python3 conformance/suites.py differential
 
 The matched gate covers 42 Stellar and 55 OpenZeppelin rows (including
 four dependency-only rows each), plus the pinned Votes package facade.
+It runs these three checks independently and requires all three to pass.
+Each replay builds its SDK dependencies before adapting clients. If a build
+or test fails, it still runs the remaining cases with available references.
+Only a complete replay publishes its size journal. CI keeps the replay log
+and can use a complete set of verified references for separate checks even
+when an upstream test fails.
+The Votes builder removes cached outputs first and publishes the upstream
+and SDK 30 builds together after checking both digests.
 The strict invocation jobs cover 10 Aquarius, 5 Soroswap, 5 Governor
 (including the subcall fixture) and 2 Reflector contracts. Soroswap uses
 three builds per contract: **120 cases, 130 reference WASMs** in all.
@@ -592,7 +600,7 @@ Missing or mismatched markers, unrecognized builds and spec differences fail.
 The [SDK 30 rebuilds](blend-markers.txt) use a global for `_`. Only the
 original releases have a callable linker probe.
 
-The matched test also uses the split A/B/C modules and numbered Swap as
+The Stellar test also uses the split A/B/C modules and numbered Swap as
 negative controls. It checks each split method against its SDK entry and
 requires each partial module to fail the full comparison. Numbered Swap has
 matching raw exports but must expose its extra numbered errors. These
@@ -737,7 +745,13 @@ routers on separate deployments, comparing results, authorization, contract
 events and ledger entries including instance and code expiry. For known
 dependency binaries, the trade tests pair executable hashes and stored
 deployment hashes by contract, excluding the code bytes and derived cost inputs.
-The Aquarius multi-pool trade uses relaxed host resource limits on both sides.
+The trade and permission tests measure setup through the final reads,
+including deployments, initialization, minting and child hash setters.
+A cost regression fails the test after all inventories run and the Soroswap
+child journal is written. See [SDK integration evidence](#sdk-integration-evidence).
+The Aquarius multi-pool trade uses the stock transaction limits. Recording the two-pool authorization
+tree needs a larger diagnostic budget on both hosts (800 million CPU units
+and 128 MiB). Exhausting that separate budget fails the test.
 The `amm_invocations` command runs adjacent tests against the reference
 profile. Deployed fixtures in these cases use the same Soro code on both
 hosts. Set `SORO_METER_CASE=aquarius_pool` to run one contract. To record
@@ -763,6 +777,76 @@ These are selected ports of upstream scenarios. Every paired call must match
 the Rust contract-data snapshot, including expiry. The integration trades
 use different dependency binaries and compare observable behavior separately.
 
+## SDK integration evidence
+
+The [correctness report](../correctness/report.py) runs each scenario on
+three isolated SDK hosts: Soro, the SDK 30 rebuild and the published Rust
+release. CI uploads `integration-observations` even after a comparison fails.
+Each of the 741 JSONL records covers one operation on all three builds:
+
+| Scenario | Operations |
+| --- | ---: |
+| Soroswap trades | 54 × 3 profiles |
+| Aquarius trades | 47 |
+| Aquarius permissions | 324 across eight contracts |
+| Blend factory, pool, pool caps, backstop and rewards | 208 |
+
+To reproduce just these checks after `amm.py` and `blend.py`:
+
+```sh
+(
+  dir=$(mktemp -d target/integration.XXXXXXXX) || exit 1
+  status=0
+  SORO_INTEGRATION_EVIDENCE="$dir/integration.jsonl" \
+    cargo test --locked --release --test correctness -- --ignored amm:: blend:: || status=1
+  python3 conformance/integration.py "$dir/integration.jsonl" || status=1
+  exit "$status"
+)
+```
+
+Each scenario records its completed calls even if a later deployment or
+invocation stops one host. An unavailable observation is `null` and the
+comparison fails. The raw journal `integration.jsonl` contains the host's
+observations and errors. The [reader](integration.py) writes the final
+`EXACT` or `MISMATCH` for each expected call to `integration.report.json`,
+linked by journal sequence number. Missing records have a `null` sequence.
+CI uploads both files. The report also lists scenario and journal errors
+that fail the run even when the recorded calls match. If the host cannot
+finish verifying the cost vectors, the report lists the unresolved error
+and fails all comparisons.
+
+The reader checks each test's sequence independently because libtest can
+interleave tests. It verifies the physical instance
+hashes, module protocols, revisions, host and mainnet limits, then compares
+each of the 16 counters with the [SDK 30 performance reference](PARITY.md#decision-of-27-december-2026-sdk-30-performance-references).
+The original releases supply an additional ceiling on calls they dispatch.
+The host skips constructor dispatch for Soroswap's protocol-20 modules.
+On each of the five deployments per profile Soro uses more CPU and pays
+a higher fee than that older release. The reader reports those counters
+separately. All five deployments must meet every SDK 30 ceiling.
+
+The [fixture](integration.json) comes from independently instrumenting the
+Rust scenarios at `91738993`. It records each module, method, success flag
+and expected result or error as base64 XDR. The SHA-256 inputs are:
+
+- `histories`: ledger (u32), timestamp (u64), target XDR, byte length (u32)
+  and method, physical argument vector XDR, success byte and result or
+  error XDR, in order. Soro uses the `reference` history unless setup passes
+  a different pinned implementation hash. Integers are big-endian.
+- `observations`: one compact JSON array per operation and profile.
+  Its six elements are the Soro, SDK 30 and original invocation arrays,
+  the shared effects array, and the SDK 30 and original cost vectors.
+  Each invocation contains ledger, timestamp, target, method, physical
+  arguments, success flag and result or error. The effects array contains
+  the ledgers before and after, authorization frames, ordered events with
+  failed-call flags and the rollback flag. Ledger entries retain the XDR
+  key, entry and expiry. A zero hash identifies the measured executable.
+  Trade dependencies use their Soro hashes. The trade comparisons exclude
+  host diagnostics.
+
+Both Rust runs must reproduce their pinned costs. All three executions
+must match the pinned effects, including when both references agree.
+
 ## Reflector and Soroban Governor
 
 The [source inventory](pins.json) pins Reflector 7.1.0 and Soroban
@@ -772,7 +856,7 @@ Use the same tools as above:
 
 ```sh
 python3 conformance/protocols.py
-cargo test --locked --test correctness protocol_interfaces -- --ignored
+cargo test --locked --test correctness -- --ignored --exact reflector_interfaces governor_interfaces
 cargo test --locked -p soro-conformance --lib protocol_invocations -- --ignored --nocapture
 python3 conformance/protocol_replay.py
 ```
@@ -860,6 +944,16 @@ exercise private logic such as mask boundaries, fixed-point division,
 checkpoint pruning, voting thresholds and emissions. Fixture exports are
 excluded from paired CPU measurements.
 
+`protocol_replay.py` compiles each suite's Soro contracts in a fresh
+directory and checks their WASM hashes against [the paired inputs](paired-soro.txt)
+before adapting the SDK workspace. It runs every Cargo test binary and
+compares passing names, including expected panics, by target source path
+against the [Reflector](reflector-replay.txt) and [Governor](governor-replay.txt)
+inventories. Missing, extra, duplicate, ignored or filtered tests fail the
+replay. When changing a pin, review each inventory against the original
+upstream test definitions, including expanded `test_case` names in Reflector.
+Keep the revision and per-target counts alongside those names.
+
 ## Native Soro tests
 
 Run `soro test examples/soroban-examples/ttl/ttl.soro` to execute the tests in
@@ -896,7 +990,8 @@ tree with fresh copies of the Soro sources. Existing WASMs beside examples
 are neither used nor overwritten.
 `deep_contract_auth` compares one module per side and registers each three times.
 For TTL restoration, a real WASM adds one code entry to the native test's
-write count. The runner checks that expectation against both WASMs.
+write count. The runner checks that expectation against both WASMs and
+requires the same three passing tests on each.
 The pinned `other_custom_types` crate omits `mod test;`; the runner includes
 its orphaned `src/test.rs` so Cargo actually runs the upstream test.
 
@@ -999,6 +1094,8 @@ observations to ensure these decisions cannot cover unrelated changes.
 
 Each registry gate run writes a fresh directory under `target/oz-runs`. `costs.jsonl`
 lists canonical, SDK 30 and Soro vectors in [meter order](../src/test_runner/resources.rs).
+Each row identifies the root call or child frame and reports its SDK 30
+disposition separately. A behavioral or cost mismatch fails the gate.
 The [SDK 30 review](verifier-sdk30.md) records the exact child memory
 difference and the four stock outcomes. Each `sdk30.jsonl` has a separate
 seal; the stock and token-auditor journals also have independent digest pins.
@@ -1014,19 +1111,23 @@ with `gh run download RUN_ID -n oz-registry-journals`, extract it in an empty
 directory with `tar --zstd -xf oz-registry-journals.tar.zst`. The archive
 preserves the run and suite directories, including each journal and its seal.
 The separate `oz-registry-costs` artifact contains the summaries and seals.
+If a suite fails, the gate still runs the remaining suites and CI retains
+each suite's log in `oz-registry-logs`. A partial journal or cost report
+can help diagnose the failure. Only a complete run can pass.
 
 ### Supplemental governor token histories
 
-After the OpenZeppelin replay, run each supplemental history:
+After the OpenZeppelin replay, CI runs all 12 supplemental histories and
+uploads their journals as `oz-checkpoints`, including partial results on
+failure. Run the same checks locally with:
 
 ```sh
-python3 conformance/oz_checkpoints.py minted
-python3 conformance/oz_checkpoints.py sparse
-python3 conformance/oz_checkpoints.py boundaries
+python3 conformance/oz_checkpoints.py
 ```
 
-Each run prints its own directory under `target/benchmarks/checkpoints-*`,
-with a journal per history. All boundary queries run even if one fails.
+Pass `minted`, `sparse` or `boundaries` to run a single group. Each run
+prints its own directory under `target/benchmarks/checkpoints-*`, with a
+journal per history. A failure in one history leaves the others running.
 `minted` creates 1,025 checkpoints by minting on distinct ledgers. It
 queries both sides of the history, gaps and exact matches. `sparse`
 constructs the live storage footprint of a 32-step search at the test

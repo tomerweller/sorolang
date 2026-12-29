@@ -10,10 +10,11 @@ def require(condition, message):
         raise ValueError(message)
 
 
-def check_costs(values, label):
-    """Every metered invocation consumes CPU and memory and incurs a fee."""
+def check_costs(values, label, *, child=False):
+    """Nested frames can reuse memory already charged to the parent."""
     require(len(values) == len(RESOURCE_FIELDS), f"incomplete costs: {label}")
-    require(values[0] > 0 and values[1] > 0 and values[12] > 0, f"{label}: missing CPU, memory or fee")
+    require(values[0] > 0 and (child or values[1] > 0) and values[12] > 0,
+            f"{label}: missing CPU, memory or fee")
 
 
 def digest(value):

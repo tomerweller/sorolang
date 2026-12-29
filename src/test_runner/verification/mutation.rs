@@ -1,5 +1,6 @@
 //! Single-site mutations of the expanded contract, before type checking.
 use super::*;
+use std::collections::BTreeSet;
 use syntax::{BinaryOp, ExprKind, Stmt, StmtKind};
 
 pub(super) const LIMIT: usize = 24;
@@ -150,7 +151,7 @@ pub(super) struct Row {
     reason: String,
 }
 
-#[derive(Serialize, Clone, Copy)]
+#[derive(Serialize, Clone, Copy, Debug, PartialEq)]
 #[serde(into = "Verdict")]
 pub(super) enum Outcome {
     Test,
@@ -185,9 +186,15 @@ struct Candidates {
     sites: Vec<Site>,
 }
 
-fn candidates(source: &syntax::Contract) -> [Candidates; SCOPES.len()] {
+fn candidates(
+    source: &syntax::Contract,
+    reachable: &BTreeSet<String>,
+) -> [Candidates; SCOPES.len()] {
     let mut groups = SCOPES.map(|_| Candidates::default());
     for (i, f) in source.functions.iter().enumerate() {
+        if !reachable.contains(&f.name) {
+            continue;
+        }
         // Expansion prepends one check per guarded boundary, outermost first.
         let guards = source
             .boundaries
@@ -238,7 +245,8 @@ fn count_all_sites_but_keep_only_the_first_budget_per_scope() {
     );
     let mut source = syntax::parse(&src, std::path::Path::new(".")).unwrap();
     source.functions[2].imported = true;
-    let [root, imported, guards] = candidates(&source);
+    let reachable = source.functions.iter().map(|f| f.name.clone()).collect();
+    let [root, imported, guards] = candidates(&source, &reachable);
     assert_eq!(root.eligible, LIMIT + 6);
     assert_eq!(imported.eligible, LIMIT + 5);
     assert_eq!(guards.eligible, 0);
@@ -251,12 +259,39 @@ fn count_all_sites_but_keep_only_the_first_budget_per_scope() {
     }
 }
 
+#[test]
+fn candidates_skip_dead_expanded_functions() {
+    let writes = "write n = 1; ".repeat(LIMIT + 5);
+    let src = format!(
+        "contract C {{
+        instance n: u32
+        fn dead() {{ {writes} }}
+        pub fn live() {{ write n = 2 }}
+    }}"
+    );
+    let source = syntax::parse(&src, std::path::Path::new(".")).unwrap();
+    let reachable = BTreeSet::from(["live".to_string()]);
+    let [root, imported, guards] = candidates(&source, &reachable);
+    assert_eq!(root.eligible, 1);
+    assert_eq!(imported.eligible, 0);
+    assert_eq!(guards.eligible, 0);
+    assert_eq!(root.sites.len(), 1);
+    assert_eq!(source.functions[root.sites[0].function].name, "live");
+}
+
 pub(super) fn run(s: &Suite, corpus: &[explore::Sequence], baseline: &Evidence) -> Result<Run> {
     let source = s
         .expanded
         .as_ref()
         .ok_or("missing expanded mutation source")?;
-    let groups = candidates(source);
+    let reachable = s
+        .program
+        .schema
+        .functions
+        .iter()
+        .map(|f| f.name.clone())
+        .collect();
+    let groups = candidates(source, &reachable);
 
     // Share the budget so a large wrapper cannot crowd out its dependencies.
     let mut rows = vec![];
@@ -321,47 +356,62 @@ fn evaluate(
         return Err("identical WASM".into());
     }
     // Keep the original requirements, including any expanded view predicates.
-    // Inference normally runs first in observe(); defer it so it cannot hide
-    // an authored failure on the same call or later in the suite.
-    let mut p = Program {
+    let p = Program {
         wasm,
-        schema: ir.contract,
-        checks: s.program.checks.native_only(),
+        schema: ir.into_contract(),
+        checks: s.program.checks.clone(),
     };
-    let evidence = || Evidence {
+    let mut e = Evidence {
         hash,
         seed: baseline.seed,
         cases: baseline.cases,
+        mutation: Some(MutationEvidence::default()),
         ..Default::default()
     };
-    let mut e = evidence();
-    if let Err(msg) = s.examples(&mut e, Some(&p)) {
-        if e.refuted.is_some() {
-            return Ok((Outcome::Spec, msg));
-        }
-        if e.expectation_failed {
-            return Ok((Outcome::Test, msg));
-        }
-        return Err(msg);
-    }
-    if !p.checks.is_empty()
-        && let Err(msg) = explore::replay(s, &p, corpus, &mut e)
-    {
-        return if e.refuted.is_some() {
-            Ok((Outcome::Spec, msg))
-        } else {
-            Err(msg)
+    let result = s
+        .examples(&mut e, Some(&p))
+        .and_then(|_| explore::replay(s, &p, corpus, &mut e));
+    let mutation = e.mutation.unwrap();
+    if let Err(msg) = result {
+        return match mutation.example {
+            Some(ExampleFailure::Expectation) => Ok((Outcome::Test, msg)),
+            None if e.refuted.is_some() => Ok((Outcome::Spec, msg)),
+            _ => Err(msg),
         };
     }
-    p.checks = s.program.checks.derived_only();
-    let mut e = evidence();
-    match s
-        .examples(&mut e, Some(&p))
-        .and_then(|_| explore::replay(s, &p, corpus, &mut e))
-    {
-        Ok(()) => Ok((Outcome::Survived, String::new())),
-        Err(msg) if e.refuted.is_some() => Ok((Outcome::Inferred, msg)),
-        Err(msg) => Err(msg),
+    match mutation.inferred {
+        Some(f) if f.id.is_some() => Ok((Outcome::Inferred, f.message)),
+        Some(f) => Err(f.message),
+        None => Ok((Outcome::Survived, String::new())),
+    }
+}
+
+#[test]
+fn simultaneous_refutation_preserves_test_and_evaluator_attribution() {
+    let root = Path::new(".");
+    for (assertion, expected) in [
+        ("next(1) == 2", Outcome::Test),
+        ("2 / next(1) == 1", Outcome::Inconclusive),
+        ("next(1) <= 2", Outcome::Spec),
+    ] {
+        let input = syntax::SuiteSource::inline(format!(
+            r#"contract C {{
+                pub fn next(x: u32) -> u32 {{ return x + 1 }}
+                spec {{ next(x) {{ ensures result == 2 }} }}
+            }}
+            test "next" {{ assert {assertion} }}"#
+        ));
+        let ast = input.parse(root).unwrap();
+        let options = Options {
+            mode: Mode::Deep,
+            ..Default::default()
+        };
+        let (suite, _, ()) = Suite::compile(root, &input, ast, &options, |_, _| ()).unwrap();
+        let mut baseline = Evidence::default();
+        suite.examples(&mut baseline, None).unwrap();
+        let data = run(&suite, &[], &baseline).unwrap();
+        let row = &data.rows[0];
+        assert_eq!(row.outcome, expected, "{assertion}: {}", row.reason);
     }
 }
 
@@ -384,11 +434,21 @@ test "release" { assert next(2) == 3 }"#,
         ),
     );
     let ast = input.parse(&root).unwrap();
-    let (suite, _, ()) = Suite::compile(&root, &input, ast, true, |_, _| ()).unwrap();
+    let options = Options {
+        mode: Mode::Deep,
+        ..Default::default()
+    };
+    let (suite, _, ()) = Suite::compile(&root, &input, ast, &options, |_, _| ()).unwrap();
     let mut baseline = Evidence::default();
     suite.examples(&mut baseline, None).unwrap();
     assert_eq!(baseline.examples, 2);
-    assert_eq!(suite.cases(Some(&suite.program)).count(), 1);
+    assert_eq!(
+        suite
+            .case_results(&mut Evidence::default(), Some(&suite.program))
+            .collect::<Result<Vec<_>>>()
+            .unwrap(),
+        ["release"]
+    );
     fs::remove_file(module).unwrap();
     let data = run(&suite, &[], &baseline).unwrap();
     fs::remove_dir(root).unwrap();

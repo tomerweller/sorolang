@@ -9,14 +9,14 @@ use soro::harness::{
     Call, CallMode, Code, Entries, Entry, Inputs, Nested, Program, RawLedger, Storage, Stored,
     Test, XDR_LIMITS, address, callback_resources, compile_contract, contract, default_contract_id,
     default_deployer, default_preimage, err, format_scval, format_scvals, frame_identity,
-    instance_key, invocation_costs as costs, nested, nested_observed, object, read_suite, snapshot,
-    symbol, values, vector, xdr,
+    instance_key, invocation_costs as costs, nested, object, read_suite, snapshot, symbol, values,
+    vector, xdr,
 };
 #[cfg(test)]
 use soro_compiler::{
     format_error, ir,
     syntax::{self, Expr, test_helpers::helper},
-    wasm_bytes,
+    wasm_bytes::{self, protocol as wasm_protocol},
 };
 #[cfg(test)]
 use soroban_env_host::{Env, EnvBase, Host, Symbol, TryFromVal, Val, xdr::*};
@@ -167,6 +167,32 @@ fn only_direct_calls_inherit_the_asserted_value() {
     assert_eq!(length.expectation.1, "success");
     assert_eq!(index.expectation.1, "success");
     assert_eq!(direct.expectation.1, xdr(&direct.outcome));
+}
+
+#[test]
+fn paired_failures_require_identical_physical_ttls() {
+    let root = Path::new(".");
+    let suite = syntax::SuiteSource::inline(
+        r#"contract C { pub fn reject() { check false else trap } }
+        test "archived" {
+            ttl_limits(5, 5, 100)
+            ledger(1, 1u64)
+            init()
+            ledger(10, 10u64)
+            assert fails(reject()) != unit
+        }"#
+        .into(),
+    )
+    .parse(root)
+    .unwrap();
+    let p = compile_contract(suite.contract).unwrap();
+    let Err(error) = measure(&p.wasm, root, "c", &p.schema, &suite.tests[0].checks) else {
+        panic!("unexpected rollback credit for changed TTLs");
+    };
+    assert!(
+        error.contains("reject: failed invocation changed storage"),
+        "{error}"
+    );
 }
 
 #[test]
@@ -328,12 +354,13 @@ fn code_expiry_is_observed_across_rollback_renewal_and_negative_controls() {
         t_alt.calls[2].code[&None],
         Some(t_alt.calls[2].ledger + 9000)
     );
-    assert!(
-        std::panic::catch_unwind(|| {
-            compare_trace("expiry", "ttl-diff", &t.calls, &t_alt.calls);
-        })
-        .is_err()
-    );
+    let (rows, bad, missing) = compare_trace("expiry", "ttl-diff", &t.calls, &t_alt.calls);
+    assert_eq!(rows.len(), 3, "completed calls must reach the journal");
+    assert_eq!(rows[0].disposition, Disposition::Exact);
+    assert_eq!(rows[1].disposition, Disposition::Exact);
+    assert_eq!(rows[2].disposition, Disposition::Mismatch);
+    assert!(bad.iter().any(|message| message.contains("post-code")));
+    assert!(missing.is_empty());
 
     // Negative control 2: TTL-only mutation in post-code (with identical storage) fails.
     let mut ttl_only_a = Test::new(&p.wasm, &p.schema, &dir).unwrap();
@@ -346,17 +373,16 @@ fn code_expiry_is_observed_across_rollback_renewal_and_negative_controls() {
         .unwrap();
     assert_eq!(ttl_only_a.calls[0].storage, ttl_only_b.calls[0].storage);
     ttl_only_a.calls[0].code.insert(None, Some(999999));
-    assert!(
-        std::panic::catch_unwind(|| {
-            compare_trace(
-                "expiry",
-                "code-ttl-only",
-                &ttl_only_a.calls,
-                &ttl_only_b.calls,
-            );
-        })
-        .is_err()
+    let (rows, bad, missing) = compare_trace(
+        "expiry",
+        "code-ttl-only",
+        &ttl_only_a.calls,
+        &ttl_only_b.calls,
     );
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].disposition, Disposition::Mismatch);
+    assert!(bad.iter().any(|message| message.contains("post-code")));
+    assert!(missing.is_empty());
 
     // Negative control 3: missing ContractCode entry (in pre-code or post-code) fails.
     let mut missing_code = Test::new(&p.wasm, &p.schema, &dir).unwrap();
@@ -364,17 +390,15 @@ fn code_expiry_is_observed_across_rollback_renewal_and_negative_controls() {
         .invoke(&missing_code.current.clone(), None, &[], CallMode::Normal)
         .unwrap();
     missing_code.calls[0].code.remove(&None);
-    assert!(
-        std::panic::catch_unwind(|| {
-            compare_trace(
-                "expiry",
-                "missing-post-code",
-                &missing_code.calls,
-                &ttl_only_b.calls,
-            );
-        })
-        .is_err()
+    let (rows, bad, _) = compare_trace(
+        "expiry",
+        "missing-post-code",
+        &missing_code.calls,
+        &ttl_only_b.calls,
     );
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].disposition, Disposition::Mismatch);
+    assert!(!bad.is_empty());
     let mut missing_pre_code = Test::new(&p.wasm, &p.schema, &dir).unwrap();
     missing_pre_code
         .invoke(
@@ -385,18 +409,97 @@ fn code_expiry_is_observed_across_rollback_renewal_and_negative_controls() {
         )
         .unwrap();
     missing_pre_code.calls[0].before_code.remove(&None);
-    assert!(
-        std::panic::catch_unwind(|| {
-            compare_trace(
-                "expiry",
-                "missing-pre-code",
-                &missing_pre_code.calls,
-                &ttl_only_b.calls,
-            );
-        })
-        .is_err()
+    let (rows, bad, _) = compare_trace(
+        "expiry",
+        "missing-pre-code",
+        &missing_pre_code.calls,
+        &ttl_only_b.calls,
     );
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].disposition, Disposition::Mismatch);
+    assert!(!bad.is_empty());
 
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn failed_comparisons_keep_earlier_and_later_journal_rows() {
+    let root = Path::new(".");
+    let contract = syntax::parse(
+        "contract Sample { pub fn ping(n: u32) -> u32 { return n } }",
+        root,
+    )
+    .unwrap();
+    let p = compile_contract(contract).unwrap();
+    let run = || {
+        let mut t = Test::new(&p.wasm, &p.schema, root).unwrap();
+        t.invoke(&t.current.clone(), None, &[], CallMode::Normal)
+            .unwrap();
+        for n in [7, 8] {
+            t.invoke(
+                &t.current.clone(),
+                Some("ping"),
+                &[ScVal::U32(n)],
+                CallMode::Normal,
+            )
+            .unwrap();
+        }
+        t.calls
+    };
+    let mut a = run();
+    let mut b = run();
+    for call in &mut a {
+        call.implementation = Some(Hash([1; 32]));
+    }
+    for call in &mut b {
+        call.implementation = Some(Hash([2; 32]));
+    }
+    b[1].outcome = ScVal::U32(99);
+    let (rows, bad, missing) = compare_trace("sample", "mixed", &a, &b);
+    assert_eq!(missing, Vec::<String>::new());
+    assert!(!bad.is_empty());
+    assert_eq!(
+        rows.iter().map(|row| row.disposition).collect::<Vec<_>>(),
+        [
+            Disposition::Exact,
+            Disposition::Mismatch,
+            Disposition::Exact
+        ]
+    );
+    let dir = std::env::temp_dir().join(format!("soro-journal-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("journal.jsonl");
+    let mut journal = Journal::recording(&path);
+    journal.scenario(rows);
+    journal.flush();
+    let lines = std::fs::read_to_string(&path).unwrap();
+    let records = lines
+        .lines()
+        .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(records.len(), 3);
+    assert_eq!(
+        records
+            .iter()
+            .map(|row| row["sequence"].as_u64().unwrap())
+            .collect::<Vec<_>>(),
+        [0, 1, 2]
+    );
+    assert_eq!(
+        records
+            .iter()
+            .map(|row| row["ordinal"].as_u64().unwrap())
+            .collect::<Vec<_>>(),
+        [0, 1, 2]
+    );
+    assert_eq!(
+        records
+            .iter()
+            .map(|row| row["disposition"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        ["EXACT", "MISMATCH", "EXACT"]
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -771,12 +874,10 @@ fn strict_deployment_gates_reject_regressions_duplicates_and_unmetered_custom_id
     let calls_no_auth =
         measure(&p_no_auth.wasm, root, "auth", &p_auth.schema, auth_checks).unwrap();
     assert_ne!(calls_auth[0].auth, calls_no_auth[0].auth);
-    assert!(
-        std::panic::catch_unwind(|| {
-            compare_trace("auth", "t", &calls_auth, &calls_no_auth);
-        })
-        .is_err()
-    );
+    let (rows, bad, _) = compare_trace("auth", "t", &calls_auth, &calls_no_auth);
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].disposition, Disposition::Mismatch);
+    assert!(!bad.is_empty());
 }
 
 #[test]
@@ -895,11 +996,12 @@ fn direct_constructor_symbol_calls_are_rejected_and_distinct_from_deployments() 
     // Negative control: deployment flag divergence fails compare_trace even with the same name.
     let mut mismatched = a;
     mismatched[1].deployment = true;
+    let (rows, bad, _) = compare_trace("reserved", "deployment-flag", &mismatched, &b);
+    assert_eq!(rows.len(), 4);
+    assert_eq!(rows[1].disposition, Disposition::Mismatch);
     assert!(
-        std::panic::catch_unwind(|| {
-            compare_trace("reserved", "deployment-flag", &mismatched, &b);
-        })
-        .is_err()
+        bad.iter()
+            .any(|message| message.contains("deployment mismatch"))
     );
 }
 
@@ -928,30 +1030,6 @@ fn protocol_invocations() {
 mod abi;
 #[cfg(test)]
 mod factory;
-
-#[cfg(test)]
-fn wasm_protocol(wasm: &[u8]) -> Result<u32> {
-    let mut protocol = None;
-    for payload in wasmparser::Parser::new(0).parse_all(wasm) {
-        if let wasmparser::Payload::CustomSection(section) = payload.map_err(err)?
-            && section.name() == "contractenvmetav0"
-        {
-            let mut data = section.data();
-            while !data.is_empty() {
-                let ScEnvMetaEntry::ScEnvMetaKindInterfaceVersion(v) =
-                    ScEnvMetaEntry::read_xdr(&mut Limited::new(&mut data, Limits::none()))
-                        .map_err(err)?;
-                if v.pre_release != 0 {
-                    return Err(format!("unsupported prerelease interface {v:?}"));
-                }
-                if protocol.replace(v.protocol).is_some() {
-                    return Err("duplicate contractenvmetav0 interface version".into());
-                }
-            }
-        }
-    }
-    protocol.ok_or_else(|| "missing contractenvmetav0".into())
-}
 
 // This is the interface of the pinned reference, never a compiler or ledger
 // setting. In particular the host dispatches constructors using this metadata.
@@ -1030,70 +1108,88 @@ fn check_rebuild(case: &str, name: &str, original: &[Call], rebuilt: &[Call]) {
     }
 }
 
-#[test]
-#[ignore = "emits WASMs for upstream protocol SDK tests"]
-fn protocol_replay_wasms() {
-    let dir = repo_path("target/protocol-replay");
-    std::fs::create_dir_all(&dir).unwrap();
-    for line in include_str!("../../../conformance/protocol-tests.txt").lines() {
-        let mut fields = line.split('\t');
-        let case = fields.next().unwrap();
-        let path = repo_path("examples").join(fields.next().unwrap());
-        let src = std::fs::read_to_string(&path).unwrap();
-        let contract = syntax::parse(&src, path.parent().unwrap()).unwrap();
-        let program = compile_contract(contract)
-            .unwrap_or_else(|(at, msg)| panic!("{case}: {}", format_error(&src, at, msg)));
-        std::fs::write(dir.join(format!("{case}.wasm")), program.wasm).unwrap();
+#[cfg(test)]
+fn effect_errors(case: &str, name: &str, i: usize, x: &Call, y: &Call) -> Vec<String> {
+    let mut errors = call_state_errors(case, name, i, x, y);
+    if x.outcome != y.outcome {
+        errors.push(format!(
+            "{case} {name} #{i} {} {}: {} vs {}",
+            x.name,
+            format_scvals(&x.args),
+            format_scval(&x.outcome),
+            format_scval(&y.outcome)
+        ));
     }
+    errors
 }
 
 #[cfg(test)]
 fn assert_effects(case: &str, name: &str, i: usize, x: &Call, y: &Call) {
-    assert_call_state(case, name, i, x, y);
-    assert!(
-        x.outcome == y.outcome,
-        "{case} {name} #{i} {} {}: {} vs {}",
-        x.name,
-        format_scvals(&x.args),
-        format_scval(&x.outcome),
-        format_scval(&y.outcome)
-    );
+    let errors = effect_errors(case, name, i, x, y);
+    assert!(errors.is_empty(), "{}", errors.join("\n"));
 }
 
 #[cfg(test)]
 fn assert_call_state(case: &str, name: &str, i: usize, x: &Call, y: &Call) {
-    assert_eq!(
-        [x.inputs.protocol, y.inputs.protocol],
-        [30, 30],
-        "{case} {name} #{i}"
+    let errors = call_state_errors(case, name, i, x, y);
+    assert!(errors.is_empty(), "{}", errors.join("\n"));
+}
+
+#[cfg(test)]
+fn call_state_errors(case: &str, name: &str, i: usize, x: &Call, y: &Call) -> Vec<String> {
+    let mut errors = vec![];
+    macro_rules! check {
+        ($condition:expr, $($arg:tt)*) => {
+            if !($condition) {
+                errors.push(format!($($arg)*));
+            }
+        };
+    }
+    check!(
+        [x.inputs.protocol, y.inputs.protocol] == [30, 30],
+        "{case} {name} #{i} protocol mismatch: {} vs {}",
+        x.inputs.protocol,
+        y.inputs.protocol
     );
-    assert_eq!(x.deployment, y.deployment, "{case} {name} #{i}");
-    assert_eq!(x.inputs.timestamp, y.inputs.timestamp, "{case} {name} #{i}");
-    assert_eq!(
-        x.inputs.ttl_limits, y.inputs.ttl_limits,
-        "{case} {name} #{i}"
+    check!(
+        x.deployment == y.deployment,
+        "{case} {name} #{i} deployment mismatch"
     );
-    assert_eq!(x.inputs.mocks, y.inputs.mocks, "{case} {name} #{i}");
-    assert!(
+    check!(
+        x.inputs.timestamp == y.inputs.timestamp,
+        "{case} {name} #{i} timestamp mismatch"
+    );
+    check!(
+        x.inputs.ttl_limits == y.inputs.ttl_limits,
+        "{case} {name} #{i} ttl limits mismatch"
+    );
+    check!(
+        x.inputs.mocks == y.inputs.mocks,
+        "{case} {name} #{i} mocks mismatch"
+    );
+    check!(
         x.id == y.id,
         "{case} {name} #{i} target {} vs {}",
         x.id,
         y.id
     );
-    assert_eq!(
-        x.inputs.auth_mode, y.inputs.auth_mode,
-        "{case} {name} #{i} auth mode"
+    check!(
+        x.inputs.auth_mode == y.inputs.auth_mode,
+        "{case} {name} #{i} auth mode mismatch"
     );
-    assert_eq!(
-        x.inputs.auth_entries, y.inputs.auth_entries,
-        "{case} {name} #{i} auth entries"
+    check!(
+        x.inputs.auth_entries == y.inputs.auth_entries,
+        "{case} {name} #{i} auth entries mismatch"
     );
-    assert_eq!(x.success, y.success);
+    check!(
+        x.success == y.success,
+        "{case} {name} #{i} success mismatch"
+    );
     // Keep comparisons exact, including packed storage. Only render the
     // observations on failure, without assert_eq!'s raw XDR debug dump.
     macro_rules! compare {
         ($field:ident) => {
-            assert!(
+            check!(
                 x.$field == y.$field,
                 "{case} {name} #{i} {} {}: {} vs {}",
                 x.name,
@@ -1104,14 +1200,20 @@ fn assert_call_state(case: &str, name: &str, i: usize, x: &Call, y: &Call) {
         };
     }
     compare!(before);
-    assert_eq!(x.before_code, y.before_code, "{case} {name} #{i} pre-code");
-    assert_eq!(x.code, y.code, "{case} {name} #{i} post-code");
-    assert_eq!(x.ledger, y.ledger);
+    check!(
+        x.before_code == y.before_code,
+        "{case} {name} #{i} pre-code mismatch"
+    );
+    check!(x.code == y.code, "{case} {name} #{i} post-code mismatch");
+    check!(x.ledger == y.ledger, "{case} {name} #{i} ledger mismatch");
     compare!(events);
-    assert_eq!(x.upgrade, y.upgrade, "{case} {name} #{i} {}", x.name);
+    check!(
+        x.upgrade == y.upgrade,
+        "{case} {name} #{i} upgrade mismatch"
+    );
     compare!(auth);
     compare!(storage);
-    assert!(
+    check!(
         (&x.name, &x.args) == (&y.name, &y.args),
         "{case} {name} #{i}: {} {} vs {} {}",
         x.name,
@@ -1119,6 +1221,7 @@ fn assert_call_state(case: &str, name: &str, i: usize, x: &Call, y: &Call) {
         y.name,
         format_scvals(&y.args)
     );
+    errors
 }
 
 #[cfg(test)]
@@ -1149,9 +1252,10 @@ fn compare_trace_at(case: &str, name: &str, a: &[Call], b: &[Call], start: usize
     let mut regressions = vec![];
     let mut missing = vec![];
     for (i, (x, y)) in (start..).zip(a.iter().zip(b)) {
-        assert_effects(case, name, i, x, y);
+        let mut effects = effect_errors(case, name, i, x, y);
         if x.deployment && (x.resources.is_none() || y.resources.is_none()) {
             missing.push(format!("{case} {name} #{i} unmetered constructor"));
+            regressions.append(&mut effects);
             continue;
         }
         if x.implementation == y.implementation {
@@ -1159,6 +1263,7 @@ fn compare_trace_at(case: &str, name: &str, a: &[Call], b: &[Call], start: usize
                 "{case} {name} #{i} {} expected distinct WASMs",
                 x.name
             ));
+            regressions.append(&mut effects);
             continue;
         }
         let measured = Costs {
@@ -1188,6 +1293,10 @@ fn compare_trace_at(case: &str, name: &str, a: &[Call], b: &[Call], start: usize
         {
             row.disposition = Disposition::Mismatch;
             regressions.push(format!("{case} {name} #{i} protected {probe:?}"));
+        }
+        if !effects.is_empty() {
+            row.disposition = Disposition::Mismatch;
+            regressions.append(&mut effects);
         }
         rows.push(row);
     }

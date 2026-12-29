@@ -44,6 +44,7 @@ pub(crate) fn method_support(
     f: &Func,
     claim: &Claim,
     comparisons: &[(Term, Type)],
+    bounded_i128: bool,
 ) -> std::result::Result<(), &'static str> {
     if f.params.iter().any(|(_, ty)| unsupported_integer(ty)) {
         return Err(WIDE_ABI);
@@ -66,7 +67,7 @@ pub(crate) fn method_support(
                 }
             }
         }
-        term_support(c, term)
+        term_support(c, term, bounded_i128)
     };
     match &claim.kind {
         ClaimKind::Predicate(t) => check(t),
@@ -77,7 +78,7 @@ pub(crate) fn method_support(
             check(expr)
         }
         ClaimKind::Store { field, keys, value } => {
-            storage_key_support(c, field, keys)?;
+            storage_key_support(c, field, keys, bounded_i128)?;
             let st = c.storage.get(field).ok_or("unknown storage field")?;
             val_sort(&st.ty).ok_or("storage value type not supported in Certora rule")?;
             check(value)
@@ -144,6 +145,7 @@ fn storage_key_support(
     c: &Contract,
     field: &str,
     keys: &[Term],
+    bounded_i128: bool,
 ) -> std::result::Result<(), &'static str> {
     let st = c.storage.get(field).ok_or("unknown storage field")?;
     if st.class == StorageClass::Temporary {
@@ -157,7 +159,7 @@ fn storage_key_support(
         match k {
             Term::Literal(lit) => {
                 let sort = val_sort(ty).ok_or("unsupported storage index type")?;
-                RuleBuilder::encode_literal_val(lit, sort)
+                RuleBuilder::encode_literal_val(lit, sort, bounded_i128)
                     .ok_or("storage index literal cannot be encoded at the declared key type")?;
             }
             Term::Param(_)
@@ -165,34 +167,40 @@ fn storage_key_support(
                 old: true,
                 default: None,
                 ..
-            } => term_support(c, k)?,
+            } => term_support(c, k, bounded_i128)?,
             _ => return Err("computed storage index is not supported in Certora rules"),
         }
     }
     Ok(())
 }
 
-pub(crate) fn term_support(c: &Contract, term: &Term) -> std::result::Result<(), &'static str> {
-    term_support_inner(c, term, false)
+pub(crate) fn term_support(
+    c: &Contract,
+    term: &Term,
+    bounded_i128: bool,
+) -> Result<(), &'static str> {
+    term_support_inner(c, term, false, bounded_i128)
 }
 
 fn term_support_inner(
     c: &Contract,
     term: &Term,
     in_branch: bool,
+    bounded_i128: bool,
 ) -> std::result::Result<(), &'static str> {
+    let check = |t, branch| term_support_inner(c, t, branch, bounded_i128);
     match term {
         Term::Literal(lit) if !matches!(lit.as_str(), "true" | "false") => {
             literal(lit).ok_or("Certora integer literal magnitude exceeds 2^128 - 1; use a smaller literal or a host test")?;
             Ok(())
         }
         Term::Literal(_) | Term::Param(_) | Term::Result => Ok(()),
-        Term::AddressField { storage, .. } => storage_key_support(c, storage, &[]),
-        Term::Present { name, keys, .. } => storage_key_support(c, name, keys),
+        Term::AddressField { storage, .. } => storage_key_support(c, storage, &[], bounded_i128),
+        Term::Present { name, keys, .. } => storage_key_support(c, name, keys, bounded_i128),
         Term::If(cond, a, b) => {
-            term_support_inner(c, cond, in_branch)?;
-            term_support_inner(c, a, true)?;
-            term_support_inner(c, b, true)
+            check(cond, in_branch)?;
+            check(a, true)?;
+            check(b, true)
         }
         Term::Read {
             name,
@@ -203,7 +211,7 @@ fn term_support_inner(
             if in_branch && default.is_none() {
                 return Err("bare storage read inside negation or disjunction not supported");
             }
-            storage_key_support(c, name, keys)?;
+            storage_key_support(c, name, keys, bounded_i128)?;
             let st = c.storage.get(name).ok_or("unknown storage field")?;
             if unsupported_integer(&st.ty) {
                 return Err(WIDE_ABI);
@@ -214,17 +222,17 @@ fn term_support_inner(
                 let Term::Literal(lit) = d.as_ref() else {
                     return Err("non-literal storage fallback not supported in Certora rule");
                 };
-                RuleBuilder::encode_literal_val(lit, sort)
+                RuleBuilder::encode_literal_val(lit, sort, bounded_i128)
                     .ok_or("storage fallback must fit the declared immediate storage type and its proof domain")?;
             }
             Ok(())
         }
-        Term::Authorized(who) => term_support_inner(c, who, in_branch),
-        Term::Unary(op, inner) => term_support_inner(c, inner, in_branch || *op == UnaryOp::Not),
+        Term::Authorized(who) => check(who, in_branch),
+        Term::Unary(op, inner) => check(inner, in_branch || *op == UnaryOp::Not),
         Term::Binary(op, a, b) => {
             let branch = in_branch || *op == BinaryOp::Or;
-            term_support_inner(c, a, branch)?;
-            term_support_inner(c, b, branch)
+            check(a, branch)?;
+            check(b, branch)
         }
     }
 }

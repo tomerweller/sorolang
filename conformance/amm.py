@@ -3,6 +3,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import hashlib
+import sys
 import tomllib
 
 import soroswap
@@ -103,5 +104,5 @@ def build_contracts(source, rows, filename):
 
 
 if __name__ == "__main__":
-    for suite in SUITES:
+    for suite in sys.argv[1:] or SUITES:
         build(suite)
