@@ -89,7 +89,7 @@ class DifferentialSelection(unittest.TestCase):
                     self.assertIn(f"missing reference builds: ['{missing}']", str(failure.exception.exceptions[0]))
                 else:
                     passed, detected = report.check()
-                    self.assertEqual((len(passed), len(detected)), (36, 12))
+                    self.assertEqual((len(passed), len(detected)), (37, 12))
                 cargo.assert_called_once()
                 mutants.assert_called_once()
                 evidence = Path(cargo.call_args.kwargs["env"]["SORO_INTEGRATION_EVIDENCE"])
@@ -98,6 +98,7 @@ class DifferentialSelection(unittest.TestCase):
                 tests, *args = cargo.call_args.args
                 self.assertEqual(len(set(tests)), len(tests))
                 self.assertIn("translation::checked_u32_arithmetic", tests)
+                self.assertIn("integration::stopped_host_preserves_observations_and_runs_other_builds", tests)
                 self.assertEqual(tests.count("amm::soroswap_round_trip"), int(missing != "soroswap"))
                 self.assertEqual("conformance" in args, missing != "stellar")
                 self.assertEqual("--exact" in args, bool(missing))
