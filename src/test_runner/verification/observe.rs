@@ -1,7 +1,7 @@
 //! Interpret pure guarantee terms on XDR snapshots. Never call a
 //! getter here: a getter may renew TTL or fail for reasons unrelated to a read.
 use super::*;
-use crate::guarantees::{ClaimFacet, ClaimKind, ClaimOrigin, Guarantees};
+use crate::guarantees::{ClaimKind, ClaimOrigin, Guarantees};
 use crate::spec::Term;
 use crate::syntax::{BinaryOp, StorageClass, StorageKey, UnaryOp};
 use num_bigint::BigInt;
@@ -22,38 +22,32 @@ pub(in crate::test_runner) struct Checks {
 impl Checks {
     // Use the same deduplicated predicates and identities as the proof inventory.
     pub(in crate::test_runner) fn new(g: &Guarantees) -> Self {
-        let mut native = Group::default();
-        let mut derived = Group::default();
+        let mut checks = Self::default();
+        let mut add = |origin, id: ClaimId| {
+            let group = match origin {
+                ClaimOrigin::Explicit | ClaimOrigin::Fungible => &mut checks.native,
+                ClaimOrigin::Inferred => &mut checks.derived,
+            };
+            // Only collect observable conditions. In particular a final
+            // authorization tree cannot establish ordering before an upgrade.
+            if id.is_denial() || id.postcondition().is_some() {
+                group.methods.entry(id.method.clone()).or_default().push(id);
+            } else if id.unquantified().is_some() {
+                group.invariants.push(id);
+            }
+        };
         for (method, group) in &g.methods {
             if let Some(id) = group.denial(method) {
-                derived.methods.entry(method.clone()).or_default().push(id);
+                add(ClaimOrigin::Inferred, id);
             }
             for claim in &group.claims {
-                let target = match claim.facet {
-                    // A final authorization tree cannot establish ordering.
-                    ClaimFacet::BeforeUpgrade => continue,
-                    ClaimFacet::Native => &mut native,
-                    _ => &mut derived,
-                };
-                target
-                    .methods
-                    .entry(method.clone())
-                    .or_default()
-                    .push(claim.id(method));
+                add(claim.origin, claim.id(method));
             }
         }
         for inv in &g.invariants {
-            if !inv.binders.is_empty() {
-                continue;
-            }
-            let target = if inv.origin == ClaimOrigin::Inferred {
-                &mut derived
-            } else {
-                &mut native
-            };
-            target.invariants.push(inv.id());
+            add(inv.origin, inv.id());
         }
-        Self { native, derived }
+        checks
     }
 
     pub(super) fn has_native(&self) -> bool {

@@ -1069,6 +1069,30 @@ fn test_expressions_index_and_measure_like_contract_code() {
 }
 
 #[test]
+fn storage_defaults_distinguish_missing_keys_from_stored_none() {
+    let source = r#"contract Options {
+        persistent saved[k: u32]: u32? key ['saved', k]
+        instance first: u32?
+        pub view fn get(k: u32) -> u32? { return read saved[k] ?? some(9) }
+        pub fn clear() { write saved[0] = none; write first = none }
+    }
+    test "storage membership" {
+        assert get(0) == 9
+        assert (saved[0] ?? some(9)) == get(0)
+        assert (inspect(first) ?? 9) == 9
+        clear()
+        assert get(0) == unit
+        assert (saved[0] ?? some(9)) == get(0)
+        assert (require saved[0] else trap) == unit
+        assert (inspect(first) ?? (1 / 0)) == unit
+        assert (saved[1] ?? 9) == 9
+        setup saved[0] = some(3)
+        assert (saved[0] ?? 9) == 3
+    }"#;
+    run_tests(source).unwrap();
+}
+
+#[test]
 fn nested_declarations_propagate_context_and_keep_source_spelling() {
     let source = r#"contract Values {
         struct Batch { rows: [(u64, bool): [i128?]] }

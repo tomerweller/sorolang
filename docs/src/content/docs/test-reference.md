@@ -160,6 +160,10 @@ test "increment an existing tally" {
 }
 ```
 
+For a declared storage entry, `totals[alice] ?? 0` and `inspect(count) ?? 0`
+use the fallback only when the key is absent. If the entry contains `none`,
+the test sees `unit` and skips the fallback.
+
 `ledger(sequence: 100, timestamp: 500u64)` sets both ledger fields. The lower-level helpers below also work for keys outside the contract schema.
 
 Use `'Instance'`, `'Persistent'` or `'Temporary'` for `kind`. Supply the actual [ledger key](/language/storage/#keys-and-indices), including the symbol and indices for an indexed entry.

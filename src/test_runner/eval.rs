@@ -183,13 +183,16 @@ impl Test<'_> {
         key: &ScVal,
         value: Option<&ScVal>,
         mode: CallMode,
-    ) -> Result<ScVal> {
+    ) -> Result<Option<ScVal>> {
         let h = &self.h;
         let key = Val::try_from_val(h, key).map_err(err)?;
         let value = value
             .map(|v| Val::try_from_val(h, v))
             .transpose()
             .map_err(err)?;
+        // The host frame returns a Val. Keep membership separately because
+        // an existing key can hold Void (e.g. a stored `none`).
+        let mut present = true;
         let result = h.with_test_contract_frame(
             self.current.clone(),
             Symbol::try_from_val(h, &"fixture").map_err(err)?,
@@ -204,11 +207,15 @@ impl Test<'_> {
                 (helper::read, _) if h.has_contract_data(key, class)?.into() => {
                     h.get_contract_data(key, class)
                 }
-                (helper::read, _) => Ok(Val::VOID.into()),
+                (helper::read, _) => {
+                    present = false;
+                    Ok(Val::VOID.into())
+                }
                 _ => unreachable!(),
             },
         );
         self.finish_invocation(&format!("@env::{op}"), result, mode)
+            .map(|v| present.then_some(v))
     }
 
     pub fn eval(&mut self, e: &Expr) -> Result<ScVal> {
@@ -283,9 +290,9 @@ impl Test<'_> {
                 .collect::<Result<_>>()
                 .map(Binding::sequence),
             ExprKind::Map { entries, .. } => self.eval_map(entries),
-            ExprKind::Index { base, indices } => Ok(self
-                .eval_index(base, indices)?
-                .unwrap_or_else(|| Void.into())),
+            ExprKind::Index { .. } | ExprKind::Inspect { .. } => {
+                Ok(self.eval_optional(e)?.unwrap_or_else(|| Void.into()))
+            }
             ExprKind::Member { base, name, args } => self.eval_member(base, name, args.as_deref()),
             ExprKind::Call { name, args, .. } => self.eval_call(name, args, mode),
             ExprKind::TryCall { method, args } => {
@@ -304,12 +311,9 @@ impl Test<'_> {
                 slot,
                 indices,
                 value,
-            } => self
-                .eval_storage_slot(slot, indices, Some(value))
-                .map(Into::into),
-            ExprKind::Inspect { slot, indices } => {
-                let value = self.eval_storage_slot(slot, indices, None)?;
-                Ok(Binding::typed(value, &self.schema.storage[slot].ty))
+            } => {
+                self.eval_storage_slot(slot, indices, Some(value))?;
+                Ok(Void.into())
             }
             ExprKind::InterfaceCall {
                 try_call: false,
@@ -487,10 +491,12 @@ impl Test<'_> {
     }
 
     fn eval_optional(&mut self, source: &Expr) -> Result<Option<Binding>> {
-        if let ExprKind::Index { base, indices } = &source.kind {
-            self.eval_index(base, indices)
-        } else {
-            Ok(self.binding(source)?.present())
+        match &source.kind {
+            ExprKind::Index { base, indices } => self.eval_index(base, indices),
+            ExprKind::Inspect { slot, indices } => Ok(self
+                .eval_storage_slot(slot, indices, None)?
+                .map(|value| Binding::typed(value, &self.schema.storage[slot].ty))),
+            _ => Ok(self.binding(source)?.present()),
         }
     }
 
@@ -752,7 +758,7 @@ impl Test<'_> {
         slot_name: &str,
         raw_indices: &[Expr],
         raw_value: Option<&Expr>,
-    ) -> Result<ScVal> {
+    ) -> Result<Option<ScVal>> {
         let slot = self
             .schema
             .storage
@@ -996,11 +1002,13 @@ impl Test<'_> {
                 self.enforce_auth(entries)?;
                 Ok(Void)
             }
-            (helper::store, [Symbol(kind), key, value]) => {
-                self.storage_op(name, storage_class(kind)?, key, Some(value), mode)
-            }
+            (helper::store, [Symbol(kind), key, value]) => Ok(self
+                .storage_op(name, storage_class(kind)?, key, Some(value), mode)?
+                .unwrap_or(Void)),
             (helper::erase | helper::read | helper::has | helper::ttl, [Symbol(kind), key]) => {
-                self.storage_op(name, storage_class(kind)?, key, None, mode)
+                Ok(self
+                    .storage_op(name, storage_class(kind)?, key, None, mode)?
+                    .unwrap_or(Void))
             }
             (helper::target, [id]) => {
                 let id = contract_address("env::target", id)?;

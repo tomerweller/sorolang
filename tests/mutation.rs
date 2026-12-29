@@ -2,24 +2,24 @@ use serde_json::Value;
 use std::{fs, process::Command};
 
 fn deep(name: &str, source: &str) -> Value {
+    deep_with_files(name, source, "2", &[])
+}
+
+fn deep_with_files(name: &str, source: &str, cases: &str, files: &[(&str, &str)]) -> Value {
     // Keep the repository's packages/ discoverable from the scratch project.
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join(format!("target/mutation-{name}-{}", std::process::id()));
     fs::create_dir_all(&dir).unwrap();
     fs::write(dir.join("main.soro"), source).unwrap();
-    if name == "PausableToken" {
-        fs::copy(
-            "examples/openzeppelin/fungible_pausable/fungible_pausable.test.soro",
-            dir.join("main.test.soro"),
-        )
-        .unwrap();
+    for (path, content) in files {
+        fs::write(dir.join(path), content).unwrap();
     }
     // Exercise the host report independently of installed proof tools.
     // With an empty PATH, the separate proof stage must fail closed.
     let out = Command::new(env!("CARGO_BIN_EXE_soro"))
         .current_dir(&dir)
         .env("PATH", &dir)
-        .args(["verify", "--deep", "--cases", "2"])
+        .args(["verify", "--deep", "--cases", cases])
         .output()
         .unwrap();
     assert!(!out.status.success());
@@ -210,10 +210,53 @@ fn discarded_properties_are_not_detections() {
 }
 
 #[test]
+fn fungible_requirements_detect_each_transfer_edit_as_a_spec_violation() {
+    let data = deep_with_files(
+        "Standard",
+        r#"contract Standard {
+            module token = "./token"()
+            policy token { always: transfer }
+            export SEP41 from token
+            instance supply: i128
+            init() {}
+            pub view fn total_supply() -> i128 { return read supply ?? 0 }
+        }"#,
+        "6",
+        &[(
+            "token.soro",
+            r#"contract Token {
+            group SEP41 { transfer }
+            event Transfer('transfer') single { topic from: Address, topic to: Address, amount: i128 }
+            pub fn transfer(from: Address, to: Address, amount: i128) {
+                auth from
+                check amount >= 0 else trap
+                emit Transfer(from, to, amount)
+            }
+        }"#,
+        )],
+    );
+    let rows = data["mutations"].as_array().unwrap();
+    assert_eq!(rows.len(), 3);
+    for (row, edit) in rows
+        .iter()
+        .zip(["remove auth", "remove check", "remove emit"])
+    {
+        assert_eq!(row["mutation"], edit);
+        assert_eq!(row["status"], "detected", "{row}");
+        assert_eq!(row["source"], "spec", "{row}");
+    }
+}
+
+#[test]
 fn composed_contract_shares_the_budget_with_guards_and_module_bodies() {
-    let data = deep(
+    let data = deep_with_files(
         "PausableToken",
         include_str!("../examples/openzeppelin/fungible_pausable/fungible_pausable.soro"),
+        "2",
+        &[(
+            "main.test.soro",
+            include_str!("../examples/openzeppelin/fungible_pausable/fungible_pausable.test.soro"),
+        )],
     );
     let summary = &data["mutation_summary"];
     assert_eq!(summary["attempted"], 24);
