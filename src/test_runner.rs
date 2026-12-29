@@ -1464,7 +1464,7 @@ pub fn read_suite(path: &Path) -> Result<syntax::SuiteSource> {
 pub struct Program {
     pub wasm: Vec<u8>,
     pub schema: crate::ir::Contract,
-    checks: verification::observe::Checks,
+    checks: std::sync::Arc<verification::observe::Checks>,
 }
 pub fn compile_contract(c: syntax::Contract) -> crate::Result<Program> {
     let ir = crate::ir::check(crate::modules::expand(c)?)?;
@@ -1476,7 +1476,7 @@ impl Program {
         let program = Self {
             wasm,
             schema,
-            checks: verification::observe::Checks::new(&guarantees),
+            checks: verification::observe::Checks::new(&guarantees).into(),
         };
         (program, guarantees)
     }

@@ -186,7 +186,7 @@ Try `soro verify examples/openzeppelin/fungible_pausable/fungible_pausable.soro 
 
 Each edit removes one `auth`, `emit`, `check`, `write`, `delete` or `extend` statement, or changes `+`, `-`, `<`, `>`, `==` or `!=` at the top of another statement's first argument. Soro does not search nested expressions, mutate external contracts or replay fixture tests.
 
-Soro replays examples, properties and generated histories against the original requirements before trying inferred observations. In `report.json`, inspect each `mutations` row's `scope`, `status`, `source` and `reason`:
+Soro replays examples, properties and generated histories once per mutant. A failed inferred observation is recorded while the remaining tests and native conditions run. An authored detection takes precedence. In `report.json`, inspect each `mutations` row's `scope`, `status`, `source` and `reason`:
 
 | Status | Source | Interpretation |
 | --- | --- | --- |

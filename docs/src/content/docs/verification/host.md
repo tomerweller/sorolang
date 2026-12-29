@@ -26,8 +26,10 @@ soro emit-certora examples/swap/swap.soro --out target/swap.certora.wasm
 
 Soro checks full-width `i128` arguments and snapshots by default. For a
 smaller search, `--bounded-i128` restricts symbolic inputs and pre-state
-reads to `[-2^48, 2^48]`. Rule-local `i128` bindings must also fit that
-range. The lock records the domain even when only a rule uses `i128`.
+reads to `[-2^48, 2^48]`. Computed `i128` values in rule bindings must
+also fit that range. Forwarded call results and values read from storage
+after a call retain their tagged representation. The lock records the
+domain even when only a rule uses `i128`.
 A bounded invariant step needs a separate closure check to establish
 that every next state remains in range.
 

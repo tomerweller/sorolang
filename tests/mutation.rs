@@ -115,9 +115,9 @@ fn authored_checks_take_precedence_over_inference() {
         r#"contract Authored {
         pub fn next(n: u32) -> u32 { return n + 1 }
         pub fn more(n: u32) -> u32 { return n + 1 }
-        spec { more(n) { ensures result > n } }
+        spec { more(n) { ensures n != 1 || result > n } }
     }
-    test "weak" { assert next(2) > 0 }
+    test "weak" { assert next(2) > 0; assert more(2) > 0 }
     test "strong" { assert next(2) == 3 }"#,
     );
     let rows = &data["mutations"];
@@ -126,7 +126,32 @@ fn authored_checks_take_precedence_over_inference() {
     assert!(rows[0]["reason"].as_str().unwrap().contains("strong"));
     assert_eq!(rows[1]["status"], "detected");
     assert_eq!(rows[1]["source"], "spec");
+    // The weak example only refutes inference. A generated call with n=1
+    // must still run and find the authored postcondition.
+    assert!(
+        rows[1]["reason"]
+            .as_str()
+            .unwrap()
+            .contains("violated ensures")
+    );
     assert_eq!(data["mutation_summary"]["inferred"], 0);
+}
+
+#[test]
+fn mutant_properties_stop_at_the_original_failing_case() {
+    let data = deep(
+        "Property",
+        r#"contract Property { pub fn next(n: u32) -> u32 { return n + 1 } }
+        test "next" (n: u32) {
+            assume n > 0
+            assert next(n) == n + 1
+        }"#,
+    );
+    let row = &data["mutations"][0];
+    assert_eq!(row["source"], "test");
+    let reason = row["reason"].as_str().unwrap();
+    assert!(reason.contains("case 1:"), "{reason}");
+    assert!(!reason.contains("let n:"), "{reason}");
 }
 
 #[test]

@@ -321,45 +321,33 @@ fn evaluate(
         return Err("identical WASM".into());
     }
     // Keep the original requirements, including any expanded view predicates.
-    // Inference normally runs first in observe(); defer it so it cannot hide
-    // an authored failure on the same call or later in the suite.
-    let mut p = Program {
+    let p = Program {
         wasm,
         schema: ir.into_contract(),
-        checks: s.program.checks.native_only(),
+        checks: s.program.checks.clone(),
     };
-    let evidence = || Evidence {
+    let mut e = Evidence {
         hash,
         seed: baseline.seed,
         cases: baseline.cases,
+        mutation: Some(MutationEvidence::default()),
         ..Default::default()
     };
-    let mut e = evidence();
-    if let Err(msg) = s.examples(&mut e, Some(&p)) {
-        return match e.example_failure {
+    let result = s
+        .examples(&mut e, Some(&p))
+        .and_then(|_| explore::replay(s, &p, corpus, &mut e));
+    let mutation = e.mutation.unwrap();
+    if let Err(msg) = result {
+        return match mutation.example {
             Some(ExampleFailure::Expectation) => Ok((Outcome::Test, msg)),
             None if e.refuted.is_some() => Ok((Outcome::Spec, msg)),
             _ => Err(msg),
         };
     }
-    if !p.checks.is_empty()
-        && let Err(msg) = explore::replay(s, &p, corpus, &mut e)
-    {
-        return if e.refuted.is_some() {
-            Ok((Outcome::Spec, msg))
-        } else {
-            Err(msg)
-        };
-    }
-    p.checks = s.program.checks.derived_only();
-    let mut e = evidence();
-    match s
-        .examples(&mut e, Some(&p))
-        .and_then(|_| explore::replay(s, &p, corpus, &mut e))
-    {
-        Ok(()) => Ok((Outcome::Survived, String::new())),
-        Err(msg) if e.refuted.is_some() => Ok((Outcome::Inferred, msg)),
-        Err(msg) => Err(msg),
+    match mutation.inferred {
+        Some(f) if f.id.is_some() => Ok((Outcome::Inferred, f.message)),
+        Some(f) => Err(f.message),
+        None => Ok((Outcome::Survived, String::new())),
     }
 }
 

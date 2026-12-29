@@ -5,7 +5,6 @@ use crate::guarantees::{ClaimFacet, ClaimKind, ClaimOrigin, Guarantees};
 use crate::spec::Term;
 use crate::syntax::{BinaryOp, StorageClass, StorageKey, UnaryOp};
 use num_bigint::BigInt;
-use std::sync::Arc;
 use trace::{Call, Storage};
 
 #[derive(Default)]
@@ -16,8 +15,8 @@ struct Group {
 
 #[derive(Default)]
 pub(in crate::test_runner) struct Checks {
-    native: Arc<Group>,
-    derived: Arc<Group>,
+    native: Group,
+    derived: Group,
 }
 
 impl Checks {
@@ -54,10 +53,11 @@ impl Checks {
             };
             target.invariants.push(inv.id());
         }
-        Self {
-            native: native.into(),
-            derived: derived.into(),
-        }
+        Self { native, derived }
+    }
+
+    pub(super) fn has_native(&self) -> bool {
+        !self.native.methods.is_empty() || !self.native.invariants.is_empty()
     }
 
     fn applicable(&self, method: &str) -> impl Iterator<Item = (&ClaimId, bool)> {
@@ -76,26 +76,6 @@ impl Checks {
         derived
             .map(|id| (id, true))
             .chain(native.map(|id| (id, false)))
-    }
-
-    pub(super) fn native_only(&self) -> Self {
-        Self {
-            native: self.native.clone(),
-            ..Default::default()
-        }
-    }
-
-    pub(super) fn derived_only(&self) -> Self {
-        Self {
-            derived: self.derived.clone(),
-            ..Default::default()
-        }
-    }
-
-    pub(super) fn is_empty(&self) -> bool {
-        [&self.native, &self.derived]
-            .iter()
-            .all(|g| g.methods.is_empty() && g.invariants.is_empty())
     }
 }
 
@@ -756,20 +736,31 @@ pub(super) fn observe(program: &Program, calls: &[Call], e: &mut Evidence) -> Ch
             method,
         };
         for (id, derived) in program.checks.applicable(name) {
-            match frame
-                .test(id, derived)
-                .map_err(|error| format!("{name}: cannot evaluate {}: {error}", id.statement()))?
-            {
-                Some(false) => {
-                    e.refuted = Some(id.clone());
-                    return Err(Failure::new(
-                        FailureId::Claim(name.clone(), id.clone()),
-                        format!("{}: violated {}", id.method, id.statement()),
-                    ));
-                }
-                Some(true) => e.hit(id.clone()),
-                None => (),
+            if derived && e.inferred_failure().is_some() {
+                continue;
             }
+            let failure = match frame.test(id, derived) {
+                Ok(None) => continue,
+                Ok(Some(true)) => {
+                    e.hit(id.clone());
+                    continue;
+                }
+                Ok(Some(false)) => Failure::new(
+                    FailureId::Claim(name.clone(), id.clone()),
+                    format!("{}: violated {}", id.method, id.statement()),
+                ),
+                Err(error) => format!("{name}: cannot evaluate {}: {error}", id.statement()).into(),
+            };
+            // Keep looking for authored detections on this call and throughout
+            // the mutant's remaining examples and generated histories.
+            if derived && let Some(mutation) = &mut e.mutation {
+                mutation.inferred = Some(failure);
+                continue;
+            }
+            if failure.id.is_some() {
+                e.refuted = Some(id.clone());
+            }
+            return Err(failure);
         }
         // Reading archived entries can restore TTL even for a pure view.
         if call.success

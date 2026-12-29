@@ -170,6 +170,12 @@ enum ExampleFailure {
 }
 
 #[derive(Default)]
+struct MutationEvidence {
+    example: Option<ExampleFailure>,
+    inferred: Option<Failure>,
+}
+
+#[derive(Default)]
 struct Evidence {
     hash: [u8; 32],
     seed: u64,
@@ -186,7 +192,7 @@ struct Evidence {
     coverage: BTreeMap<String, Coverage>,
     hits: BTreeMap<ClaimId, usize>,
     refuted: Option<ClaimId>,
-    example_failure: Option<ExampleFailure>,
+    mutation: Option<MutationEvidence>,
     unsupported: BTreeMap<String, String>,
     replay: Option<String>,
     reference_history: Option<String>,
@@ -201,6 +207,10 @@ impl Evidence {
 
     fn hit(&mut self, id: ClaimId) {
         *self.hits.entry(id).or_default() += 1;
+    }
+
+    fn inferred_failure(&self) -> Option<&Failure> {
+        self.mutation.as_ref()?.inferred.as_ref()
     }
 }
 
@@ -314,11 +324,13 @@ fn example(
         // failure, including which method violated an invariant.
         let observations = observe(p, &t.calls, e);
         if let Err(message) = result {
-            e.example_failure = Some(if t.expectation_failed.is_some() {
-                ExampleFailure::Expectation
-            } else {
-                ExampleFailure::Evaluation
-            });
+            if let Some(mutation) = &mut e.mutation {
+                mutation.example = Some(if t.expectation_failed.is_some() {
+                    ExampleFailure::Expectation
+                } else {
+                    ExampleFailure::Evaluation
+                });
+            }
             let mut message = input.diagnostic((t.site, message));
             let observed = match observations {
                 Ok(()) => None,
@@ -340,6 +352,9 @@ fn example(
             });
         }
         observations?;
+        if e.mutation.is_some() {
+            return Ok(true);
+        }
         for call in t.calls {
             if e.witnesses.len() >= 256 {
                 break;
@@ -358,7 +373,12 @@ fn example(
     };
     for row in 0..count {
         let mut args = inputs(row)?;
-        match run(&args, e) {
+        let prior = e.inferred_failure().is_some();
+        let result = run(&args, e);
+        if !prior && let Some(f) = e.mutation.as_mut().and_then(|m| m.inferred.as_mut()) {
+            f.message = format!("{title} case {row}: {}", f.message);
+        }
+        match result {
             Ok(false) if property => e.discarded += 1,
             Ok(false) => return Err(format!("{title}: assume requires a parameterized test")),
             Ok(true) => {
@@ -372,6 +392,12 @@ fn example(
             Err(mut failure) => {
                 if !property {
                     return Err(format!("{title} {}", failure.message));
+                }
+                if e.mutation.is_some() {
+                    return Err(format!(
+                        "{title} seed {} case {row}: {}",
+                        e.seed, failure.message
+                    ));
                 }
                 // A different variant may contain a type the sampler cannot
                 // generate. Keep the failing row even when a shrink fails.

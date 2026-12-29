@@ -531,6 +531,11 @@ pub(super) fn run(
 
 pub(super) fn replay(s: &Suite, p: &Program, corpus: &[Sequence], e: &mut Evidence) -> Result<()> {
     for seq in corpus {
+        // All authored examples have run. Only a native condition can take
+        // precedence over the first inferred failure now.
+        if e.inferred_failure().is_some() && !p.checks.has_native() {
+            break;
+        }
         seq.check(s, p, None, e)
             .map_err(|failure| failure.message)?;
     }
