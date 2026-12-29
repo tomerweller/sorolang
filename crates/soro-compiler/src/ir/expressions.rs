@@ -626,9 +626,7 @@ impl Checker<'_> {
                 self.effects.insert(Effect::Trap(Trap::Decode));
                 Type::Void
             }
-            _ if operation.is_loop()
-                && a.len() == if operation == Op::RepeatWhile { 4 } else { 3 } =>
-            {
+            _ if operation.loop_arity() == Some(a.len()) => {
                 self.iteration(at, operation, a, args)?
             }
             _ if matches!(

@@ -1641,10 +1641,10 @@ fn policy_lock_tracks_iteration_callback_bodies() {
     }
 }
 
-/// Named-error identity is a separate, never-proven claim: the bundle lists it
-/// as a runtime requirement and the lock preserves both facets.
+/// The first guard's policy rule proves its declared error. The lock records one
+/// full claim, without a runtime requirement or a separate non-return claim.
 #[test]
-fn named_policy_error_identity_is_reported_separately_from_non_return() {
+fn first_guard_policy_rule_credits_the_named_error() {
     let (root, good, wrong) = named_policy_sources("fast");
     let source = Source::new(&good, &root);
     let (bundle, g) = source.certora_domain(false).unwrap();

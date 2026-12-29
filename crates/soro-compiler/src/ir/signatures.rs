@@ -17,12 +17,18 @@ macro_rules! operations {
             pub fn label(self) -> &'static str {
                 self.name().trim_start_matches(['@', '='])
             }
+            /// Argument count if it calls step functions repeatedly. The step
+            /// functions follow the first two arguments.
+            pub fn loop_arity(self) -> Option<usize> {
+                match self {
+                    Self::Fold | Self::Repeat | Self::BufferedRange => Some(3),
+                    Self::RepeatWhile => Some(4),
+                    _ => None,
+                }
+            }
             /// Whether it calls a step function repeatedly.
             pub fn is_loop(self) -> bool {
-                matches!(
-                    self,
-                    Self::Fold | Self::Repeat | Self::RepeatWhile | Self::BufferedRange
-                )
+                self.loop_arity().is_some()
             }
             pub fn parse(name: &str) -> Option<Self> {
                 Some(match name {

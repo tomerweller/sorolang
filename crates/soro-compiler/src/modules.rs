@@ -1,6 +1,6 @@
 //! Expand imported Soro modules before type checking. `$` cannot begin a source
 //! identifier. Module internals are hygienic even when parents reuse names.
-use crate::{Result, syntax::*};
+use crate::{Result, ir::Op, syntax::*};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(crate) fn source_path(name: &str) -> String {
@@ -44,10 +44,7 @@ fn rename(e: &mut Expr, names: &Names, imported: bool) {
                 CallScope::Builtin => (),
             }
             if *scope == CallScope::Builtin
-                && matches!(
-                    (name.as_str(), args.len()),
-                    ("fold" | "repeat" | "buffered_range", 3) | ("repeat_while", 4)
-                )
+                && Op::parse(&format!("@{name}")).and_then(Op::loop_arity) == Some(args.len())
             {
                 for arg in &mut args[..2] {
                     rename(arg, names, imported);
