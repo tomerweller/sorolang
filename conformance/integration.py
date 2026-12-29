@@ -139,11 +139,9 @@ class Comparison:
     meters: list[int] = field(default_factory=list)
     errors: list[Exception] = field(default_factory=list)
 
-    def record(self, i, raw, add, local_costs, failures):
-        require(self.sequence is None, f"duplicate integration record {i}")
-        self.sequence = i
-        require(decode(int, raw.pop("version", None)) == 1 and decode(int, raw.pop("sequence", None)) == i
-                and raw.pop("kind", None) == "integration", f"unexpected integration record {i}")
+    def record(self, raw, add, local_costs, failures):
+        require(decode(int, raw.pop("version", None)) == 1 and raw.pop("kind", None) == "integration",
+                f"unexpected integration record {self.sequence}")
         row = decode(Call, raw)
         failures.extend(ValueError(message) for message in row.scenario_errors)
         label = f"{row.scenario} {row.profile} #{row.ordinal} {row.method}"
@@ -178,6 +176,7 @@ def check(path, suites=SUITES):
     expected = unique(comparisons(suites))
     failures, host = [], []
     local_costs = defaultdict(set)
+    previous = -1
     with attempt(host, "host costs"), host_batch() as add, attempt(failures, "read integration journal"):
         for i, raw in enumerate(observations(path)):
             with attempt(failures, f"integration record {i}"):
@@ -187,7 +186,15 @@ def check(path, suites=SUITES):
                 require(key in expected, f"unexpected integration record {i}: {key}")
                 op = expected[key]
                 with attempt(op.errors, f"integration record {i}"):
-                    op.record(i, raw, add, local_costs, failures)
+                    require(op.sequence is None, f"duplicate integration record {i}: {key}")
+                    op.sequence = decode(int, raw.pop("sequence", None))
+                    # Each expected identity is required exactly once. Keeping
+                    # sequence numbers strictly increasing and in range permits
+                    # gaps only when another record has already gone missing.
+                    if not previous < op.sequence < len(expected):
+                        op.errors.append(ValueError(f"misordered integration sequence {op.sequence} at record {i}"))
+                    previous = op.sequence
+                    op.record(raw, add, local_costs, failures)
 
     # Check the relative order of the available calls in each test. Missing
     # calls fail separately and never shift the remaining comparisons.

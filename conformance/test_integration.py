@@ -76,9 +76,18 @@ class IntegrationEvidence(unittest.TestCase):
 
     def test_unreadable_or_missing_record_does_not_shift_later_verdicts(self):
         last = self.rows[1]
-        for rows in [["{", last], [last | dict(sequence=0)], [self.rows[0] | dict(soro=None), last]]:
+        for rows in [["{", last], [last], [last | dict(sequence=0)], [self.rows[0] | dict(soro=None), last]]:
             self.rejected(rows, "missing")
             self.assertEqual(self.dispositions(), ["MISMATCH", "EXACT"])
+            report = json.loads(self.report.read_text())
+            self.assertEqual(report["operations"][1]["sequence"], rows[-1]["sequence"])
+
+    def test_invalid_sequence_cannot_hide_a_changed_operation(self):
+        first, last = self.rows
+        for sequence in (0, 2):
+            self.rejected([first, last | dict(sequence=sequence, host_errors=["bad auth"])], "misordered")
+            report = json.loads(self.report.read_text())
+            self.assertIn("bad auth", str(report["operations"][1]["errors"]))
 
     def test_failed_scenario_with_a_complete_prefix_still_fails(self):
         self.rows[0]["scenario_errors"] = ["unexpected invocation history (3 calls)"]

@@ -1,6 +1,7 @@
 use super::*;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
+use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 
 type Modules = BTreeMap<&'static str, Vec<u8>>;
 
@@ -309,6 +310,51 @@ fn trade_comparison_preserves_dependency_expiry_and_unrelated_bytes() {
     assert_eq!(value, bytes);
 }
 
+fn record_trade(log: &mut Vec<Step>, hashes: &CodeHashes, run: impl FnOnce(&mut Vec<Step>)) {
+    // Compare the completed prefix even if a later operation failed to
+    // produce a child address. The replay still needs the original failure.
+    let result = catch_unwind(AssertUnwindSafe(|| run(log)));
+    for step in log {
+        normalize_setup(step, hashes);
+        normalize_trade(&mut step.before, hashes);
+        normalize_trade(&mut step.trace.ledger, hashes);
+        // Diagnostic calls include the physical child hashes. Preserve all
+        // contract and system events, including order and failed-call flags.
+        step.trace
+            .events
+            .retain(|(event, _)| event.type_ != xdr::ContractEventType::Diagnostic);
+    }
+    if let Err(error) = result {
+        resume_unwind(error);
+    }
+}
+
+#[test]
+fn stopped_trade_preserves_the_normalized_prefix() {
+    let root = soro::compile("contract Router { pub fn ping() {} }").unwrap();
+    let child = soro::compile("contract Token { pub fn balance() -> u32 { return 1 } }").unwrap();
+    let hashes = CodeHashes::from([(Sha256::digest(&child).into(), [7; 32])]);
+    let run = |stop: bool| {
+        let mut log = vec![];
+        let result = catch_unwind(AssertUnwindSafe(|| {
+            record_trade(&mut log, &hashes, |log| {
+                let e = env();
+                e.register(child.as_slice(), ());
+                let id = Step::register(&e, log, &root, ());
+                log.push(Step::invoke(&e, &id, "ping", soroban_sdk::vec![&e]));
+                assert!(!stop, "missing pool address");
+            });
+        }));
+        assert_eq!(result.is_err(), stop);
+        assert_eq!(log.len(), 2);
+        log
+    };
+    for (complete, stopped) in run(false).into_iter().zip(run(true)) {
+        assert_eq!(complete.before, stopped.before);
+        assert_eq!(complete.trace, stopped.trace);
+    }
+}
+
 fn compare_trades(
     suite: &str,
     profile: &str,
@@ -339,17 +385,7 @@ fn compare_trades(
             );
             assert!(modules.insert(name, wasm).is_none());
         }
-        run(role, &modules, log);
-        for step in log {
-            normalize_setup(step, &hashes);
-            normalize_trade(&mut step.before, &hashes);
-            normalize_trade(&mut step.trace.ledger, &hashes);
-            // Diagnostic calls include the physical child hashes. Preserve all
-            // contract and system events, including order and failed-call flags.
-            step.trace
-                .events
-                .retain(|(event, _)| event.type_ != xdr::ContractEventType::Diagnostic);
-        }
+        record_trade(log, &hashes, |log| run(role, &modules, log));
     });
 }
 
