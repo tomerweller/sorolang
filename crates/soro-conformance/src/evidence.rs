@@ -348,6 +348,15 @@ impl Journal {
         Self { file, sequence: 0 }
     }
 
+    #[cfg(test)]
+    pub(super) fn recording(path: &Path) -> Self {
+        let file = BufWriter::new(std::fs::File::create_new(path).unwrap());
+        Self {
+            file: Some(file),
+            sequence: 0,
+        }
+    }
+
     pub fn scenario(&mut self, rows: Vec<Row>) {
         let mut snapshots = Snapshots::default();
         for mut row in rows {

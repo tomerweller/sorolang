@@ -355,6 +355,46 @@ fn stopped_trade_preserves_the_normalized_prefix() {
     }
 }
 
+const SOROSWAP_TRADE: &[&str] = &["token", "pair", "factory", "router"];
+const AQUARIUS_TRADE: &[&str] = &[
+    "plane",
+    "calculator",
+    "locker_feed",
+    "router",
+    "pool",
+    "stableswap",
+    "token",
+];
+
+fn trade_modules(suite: &str) -> &'static [&'static str] {
+    match suite {
+        "soroswap" => SOROSWAP_TRADE,
+        "aquarius" => AQUARIUS_TRADE,
+        _ => panic!("unknown trade suite: {suite}"),
+    }
+}
+
+#[test]
+fn trade_module_inventory_matches_the_executed_calls() {
+    let inventory = include_str!("../../conformance/amm-tests.txt");
+    for suite in ["soroswap", "aquarius"] {
+        let needed = trade_modules(suite);
+        let unique = needed
+            .iter()
+            .copied()
+            .collect::<std::collections::BTreeSet<_>>();
+        assert_eq!(unique.len(), needed.len());
+        for name in needed {
+            assert!(
+                inventory
+                    .lines()
+                    .any(|row| row.split('\t').next().unwrap() == format!("{suite}_{name}")),
+                "{suite} inventory missing {name}"
+            );
+        }
+    }
+}
+
 fn compare_trades(
     suite: &str,
     profile: &str,
@@ -362,6 +402,7 @@ fn compare_trades(
     failures: &mut Vec<String>,
 ) {
     let mut canonical = BTreeMap::new();
+    let needed = trade_modules(suite);
     integration::replay(suite, profile, failures, |role, log| {
         let mut modules = Modules::new();
         let mut hashes = CodeHashes::new();
@@ -369,7 +410,7 @@ fn compare_trades(
             let mut fields = row.split('\t');
             let case = fields.next().unwrap();
             let (project, name) = case.split_once('_').unwrap();
-            if project != suite {
+            if project != suite || !needed.contains(&name) {
                 continue;
             }
             let wasm = if role == "soro" {
@@ -385,6 +426,7 @@ fn compare_trades(
             );
             assert!(modules.insert(name, wasm).is_none());
         }
+        assert_eq!(modules.len(), needed.len(), "{suite} trade modules");
         record_trade(log, &hashes, |log| run(role, &modules, log));
     });
 }
