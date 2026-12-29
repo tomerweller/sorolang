@@ -881,7 +881,7 @@ fn inferred_presence_and_checks_share_the_authored_predicate() {
     ] {
         let src = format!("contract C {{ {body} spec {{ {post} }} }}");
         let (bundle, guarantees) = Source::new(&src, Path::new("."))
-            .emit_certora_with_guarantees()
+            .certora_domain(false)
             .unwrap();
         let rows = guarantees.report_claims();
         let matching = rows
@@ -974,7 +974,7 @@ fn word_comparison_limits_preserve_independent_proofs_and_authored_goals() {
 #[test]
 fn unsupported_inferences_leave_authored_claims_and_witnesses_intact() {
     let (bundle, guarantees) = Source::new(MIXED_SUPPORT, Path::new("."))
-        .emit_certora_with_guarantees()
+        .certora_domain(false)
         .unwrap();
     assert!(
         !bundle.skipped().iter().any(|s| s.required),
@@ -1055,7 +1055,7 @@ fn inferred_invariants_follow_symbolic_support_without_relaxing_explicit_goals()
         }}"
         );
         let (bundle, guarantees) = Source::new(&src, Path::new("."))
-            .emit_certora_with_guarantees()
+            .certora_domain(false)
             .unwrap();
         assert!(bundle.skipped().is_empty(), "{:?}", bundle.skipped());
         assert!(bundle.rules().iter().any(|r| r.kind == RuleKind::Method));
@@ -1085,7 +1085,7 @@ fn getter_and_host_counter_keep_separate_proof_coverage() {
         spec { ping() { ensures auth_count() == 0 } }
     }"#;
     let (bundle, guarantees) = Source::new(src, Path::new("."))
-        .emit_certora_with_guarantees()
+        .certora_domain(false)
         .unwrap();
     let claims = guarantees.report_claims();
     let matching: Vec<_> = claims
@@ -1122,7 +1122,7 @@ fn repeated_predicates_have_one_obligation_and_keep_explicit_origin() {
         }
     }"#;
     let source = Source::new(src, Path::new("."));
-    let (bundle, guarantees) = source.emit_certora_with_guarantees().unwrap();
+    let (bundle, guarantees) = source.certora_domain(false).unwrap();
     let rows = guarantees.report_claims();
     for (method, statement) in [
         ("*", "invariant true"),
@@ -1175,7 +1175,7 @@ fn guarantees_lock_captures_explicit_and_inferred_claims() {
         }
     }"#;
     let source = Source::new(src, Path::new("."));
-    let (bundle, g) = source.emit_certora_with_guarantees().unwrap();
+    let (bundle, g) = source.certora_domain(false).unwrap();
     let lock = g.render_lock();
     assert!(lock.contains("invariant read_or(total, 0) >= 0 // explicit"));
     assert!(lock.contains("ensures result == (old(read_or(total, 0)) + n) // explicit"));
@@ -1659,7 +1659,7 @@ fn policy_lock_tracks_iteration_callback_bodies() {
 fn named_policy_error_identity_is_reported_separately_from_non_return() {
     let (root, good, wrong) = named_policy_sources("fast");
     let source = Source::new(&good, &root);
-    let (bundle, g) = source.emit_certora_with_guarantees().unwrap();
+    let (bundle, g) = source.certora_domain(false).unwrap();
     assert_eq!(bundle.wasm(), source.emit_certora().unwrap().wasm());
     assert_eq!(g.render_lock(), source.guarantees().unwrap().render_lock());
     let runtime: Vec<_> = bundle
@@ -1728,9 +1728,7 @@ fn named_policy_error_identity_is_reported_separately_from_non_return() {
     let trap = good.replace("else Disabled: enable", "else trap: enable");
     let message = trap.replace("else trap: enable", "else \"bad\": enable");
     let message_policy = Source::new(&message, &root).guarantees().unwrap();
-    let (trap_bundle, trap_policy) = Source::new(&trap, &root)
-        .emit_certora_with_guarantees()
-        .unwrap();
+    let (trap_bundle, trap_policy) = Source::new(&trap, &root).certora_domain(false).unwrap();
     assert!(!message_policy.policies[0].names_error());
     assert_eq!(
         message_policy.policies[0].id(),
@@ -1758,7 +1756,7 @@ fn named_policy_errors_are_proved_and_locked() {
     let mut locks = vec![];
     for (src, label) in [(&good, "Disabled"), (&wrong, "Other")] {
         let source = Source::new(src, &root);
-        let (bundle, guarantees) = source.emit_certora_with_guarantees().unwrap();
+        let (bundle, guarantees) = source.certora_domain(false).unwrap();
         let report = prove_bundle(&bundle, &opts).unwrap_or_else(|e| panic!("{label}: {e}"));
         assert_eq!(report.status, ProofStatus::Checked, "{label}");
         assert!(
@@ -3136,7 +3134,7 @@ const OBJECTS: &str = r#"contract Objects {
 #[test]
 fn symbolic_object_types_match_host_imports_and_lock_spelling() {
     let source = Source::new(OBJECTS, Path::new("."));
-    let (bundle, guarantees) = source.emit_certora_with_guarantees().unwrap();
+    let (bundle, guarantees) = source.certora_domain(false).unwrap();
     let lock = guarantees.render_lock();
     assert!(lock.contains("let b = symbolic<Bytes32>(); let m = symbolic<[Any: Any]>();"));
     let imports = wasmparser::Parser::new(0)

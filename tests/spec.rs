@@ -502,7 +502,7 @@ fn signed_spec_literals_match_their_checked_wire_values() {
     }";
     let lock = |text: &str| {
         let (_, claims) = soro::Source::new(text, Path::new("."))
-            .emit_certora_with_guarantees()
+            .certora_domain(false)
             .unwrap();
         assert_eq!(
             claims.methods["accept"]
@@ -553,7 +553,7 @@ fn rule_bindings_get_literal_context_from_either_operand() {
         let src = source(expr);
         let lock = |s: &str| {
             soro::Source::new(s, Path::new("."))
-                .emit_certora_with_guarantees()
+                .certora_domain(false)
                 .unwrap()
                 .1
                 .render_lock()

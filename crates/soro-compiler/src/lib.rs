@@ -87,18 +87,11 @@ impl<'a> Source<'a> {
     }
     /// Emit a Certora verification WASM bundle targeting the unmodified release module.
     pub fn emit_certora(&self) -> std::result::Result<certora::Bundle, String> {
-        self.emit_certora_with_guarantees()
-            .map(|(bundle, _)| bundle)
+        self.certora_domain(false).map(|(bundle, _)| bundle)
     }
     /// Emit a verification bundle and its guarantees from the same checked source
-    /// and imports. Use these together when rendering a proof baseline.
-    pub fn emit_certora_with_guarantees(
-        &self,
-    ) -> std::result::Result<(certora::Bundle, guarantees::Guarantees), String> {
-        self.certora_domain(false)
-    }
-
-    /// Select the small-input arithmetic mode only when explicitly requested.
+    /// and imports. Use these together when rendering a proof baseline. Set
+    /// `bounded_i128` only when small-input arithmetic is explicitly requested.
     pub fn certora_domain(
         &self,
         bounded_i128: bool,

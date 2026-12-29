@@ -71,7 +71,7 @@ optional test companions and `run_named_tests` for inventory comparisons.
 String APIs resolve imports from the working directory. For a file in another
 directory, use `soro::Source::new(&text, directory).compile()` or call
 `analyze`, `format`, `guarantees` or `emit_certora()` on the same `Source`.
-Use `emit_certora_with_guarantees()` to get the bundle and the guarantees
+Use `certora_domain(false)` to get the bundle and the guarantees
 used to build it in one compilation, or `certora_domain(true)` to select
 bounded `i128` inputs and snapshots. At the checked IR level,
 `certora::Release::new` derives the WASM and classified obligations from
