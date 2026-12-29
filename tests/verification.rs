@@ -50,6 +50,82 @@ impl Drop for Project {
 const ID: &str = "contract Example { pub fn value(n: u32) -> u32 { return n } }";
 
 #[test]
+fn direct_try_requires_a_public_method_but_symbol_calls_remain_dynamic() {
+    let source = r#"contract Example {
+        errors { Bad = 1 }
+        fn hidden() {}
+        pub fn ping() { hidden() }
+        pub fn reject() { check false else Bad }
+    }"#;
+    let project = Project::new("direct-try", source);
+    let path = project.0.join("main.soro");
+    let tests = path.with_extension("test.soro");
+    for name in ["pign", "hidden", "reset"] {
+        fs::write(
+            &tests,
+            format!(r#"test "case" {{ assert try {name}() != unit }}"#),
+        )
+        .unwrap();
+        let error = soro::run_test_file(&path).unwrap_err();
+        assert!(
+            error.contains(&format!("unknown public method `{name}`")),
+            "{error}"
+        );
+        assert_eq!(project.check(&["--cases", "1"], false)["errors"][0], error);
+    }
+    fs::write(
+        &tests,
+        r#"test "case" {
+        assert try ping() == unit
+        assert try reject() == error(Bad)
+        assert try_call('pign') != unit
+        assert env::try_call('hidden') != unit
+    }"#,
+    )
+    .unwrap();
+    assert_eq!(soro::run_test_file(&path).unwrap(), 1);
+    assert_eq!(
+        project.check(&["--cases", "1"], true)["runs"]["examples"],
+        1
+    );
+}
+
+#[test]
+fn a_mock_response_must_be_representable_even_when_the_caller_catches_errors() {
+    let project = Project::new(
+        "mock-response",
+        r#"contract Example {
+        interface Peer { fn ping() }
+        pub fn caught(peer: Address) { _ = try call Peer(peer).ping() }
+    }"#,
+    );
+    let path = project.0.join("main.soro");
+    // A missing XDR vector body is invalid as a Val, even inside another vector.
+    for (response, invocation) in [
+        (
+            r#"xdr("0000001000000000")"#,
+            "assert fails(invoke_at(peer, 'ping')) != unit",
+        ),
+        (
+            r#"[xdr("0000001000000000")]"#,
+            "assert try caught(peer) == unit",
+        ),
+    ] {
+        let case = format!(
+            r#"test "case" {{
+            let peer = address(1)
+            mock(peer, 'ping', [], {response})
+            {invocation}
+        }}"#
+        );
+        fs::write(path.with_extension("test.soro"), case).unwrap();
+        let error = soro::run_test_file(&path).unwrap_err();
+        assert!(error.contains("invalid mock response for ping"), "{error}");
+        assert_eq!(project.check(&["--cases", "1"], false)["errors"][0], error);
+    }
+}
+
+#[test]
 fn quick_checks_authorized_accounts_even_with_interfaces() {
     let key = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAC6PV";
     let candidate = format!(

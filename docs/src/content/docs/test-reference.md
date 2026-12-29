@@ -26,7 +26,7 @@ The host uses a separate shadow budget to collect observations. If that budget r
 
 ## Values and assertions
 
-Use `assert submit(101) fails TooHigh` to require an exact contract error. A qualified name such as `Limits.TooHigh` or a numeric code works too. `try submit(101)` returns the value or error for further inspection. `fails` checks direct calls against declared public methods. To test a method outside that interface, use `fails(invoke_at(self, 'method', 101))`.
+Use `assert submit(101) fails TooHigh` to require an exact contract error. A qualified name such as `Limits.TooHigh` or a numeric code works too. `try submit(101)` returns the value or error for further inspection. Both `try` and `fails` check direct calls against declared public methods. To test a method outside that interface, use `try_call('method', 101)` or `fails(invoke_at(self, 'method', 101))`.
 
 Call test helpers directly. If the contract exports a method with the same name, the contract wins: `unordered()` calls the contract and `env::unordered(values)` sorts test values. Construct declared data just as in the contract, for example `Entry(amount: 5, status: Status.Open)`. Refer to declared errors by name with `error(Paused)` or by code with `error(1)`.
 
@@ -204,7 +204,7 @@ test "rejects a Boolean response" {
 }
 ```
 
-`helper:mock` queues an expected call. Calls to a given mock must match the queued order and arguments, including calls from a deployed dependency's constructor. A mismatch fails the test at the invocation even if `fails`, `try_call` or the contract catches the error. To test how a caller handles rejection, queue a matching call that returns an error.
+`helper:mock` queues an expected call. Calls to a given mock must match the queued order and arguments, including calls from a deployed dependency's constructor. A mismatch or a response the host cannot represent fails the test at the invocation even if `fails`, `try_call` or the contract catches the error. To test how a caller handles rejection, queue a matching call that returns an error.
 
 - `helper:init_at` installs the contract under test at a contract (`C…`) address and selects it on success. A failed installation leaves the previous target selected. `helper:target` changes the current target without installing code. Contract-only helpers (`target`, `init_at`, `deploy`, `mock`, `adversary`, `invoke_at`, and interface `call`/`mock call`) reject account and muxed addresses.
 - A direct method call installs the contract under test only if the selected address is empty. You can register a mock or adversary before or after selecting its address. The first registration requires an empty address, including when the existing instance is archived. Further `mock` calls at the same mock append expectations to its queue.

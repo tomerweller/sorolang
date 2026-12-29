@@ -265,6 +265,10 @@ pub enum ExprKind {
         slot: String,
         indices: Vec<Expr>,
     },
+    TryCall {
+        method: String,
+        args: Vec<Expr>,
+    },
     MockCall {
         method: String,
         target: Box<Expr>,
@@ -336,6 +340,7 @@ impl Expr {
                 else_expr,
             } => vec![cond, then_expr, else_expr],
             Call { args, .. }
+            | TryCall { args, .. }
             | NamespacedCall { args, .. }
             | AuthArgs { args, .. }
             | Tuple(args)
@@ -1371,6 +1376,7 @@ impl<'a> Parser<'a> {
                         | ExprKind::DenyAuth
                         | ExprKind::Setup { .. }
                         | ExprKind::MockCall { .. }
+                        | ExprKind::TryCall { .. }
                         | ExprKind::Call { .. }
                         | ExprKind::NamespacedCall { .. }
                         | ExprKind::InterfaceCall {

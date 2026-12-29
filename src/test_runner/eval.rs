@@ -127,6 +127,7 @@ fn storage_class(kind: &ScSymbol) -> Result<StorageClass> {
 pub(super) fn expr_label(e: &Expr) -> String {
     match &e.kind {
         ExprKind::Call { name, .. } => format!("@{name}"),
+        ExprKind::TryCall { method, .. } => format!("try:{method}"),
         ExprKind::NamespacedCall { ns, name, .. } => format!("@{}::{name}", ns.as_str()),
         ExprKind::Ident(name) => name.clone(),
         ExprKind::Binary { op, .. } => op.token().into(),
@@ -287,6 +288,13 @@ impl Test<'_> {
                 .unwrap_or_else(|| Void.into())),
             ExprKind::Member { base, name, args } => self.eval_member(base, name, args.as_deref()),
             ExprKind::Call { name, args, .. } => self.eval_call(name, args, mode),
+            ExprKind::TryCall { method, args } => {
+                if self.public_method(method).is_none() {
+                    return Err(format!("unknown public method `{method}`"));
+                }
+                let args = self.eval_all(args)?;
+                self.call_current(method, &args, CallMode::Try)
+            }
             ExprKind::NamespacedCall {
                 ns: Namespace::Env,
                 name,
@@ -1100,11 +1108,7 @@ impl Test<'_> {
             } => true,
             // A misspelled helper or method must not pass as a failed
             // invocation just because the host reports a missing export.
-            ExprKind::Call { name, .. } => self
-                .schema
-                .functions
-                .iter()
-                .any(|f| f.public && f.name == *name),
+            ExprKind::Call { name, .. } => self.public_method(name).is_some(),
             _ => false,
         };
         if !catchable {

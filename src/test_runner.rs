@@ -426,12 +426,15 @@ impl ContractFunctionSet for Adversary {
     }
 }
 
-type MockFailure = Rc<RefCell<Option<(ExpectationFailure, String)>>>;
+struct MockFailure {
+    expectation: Option<ExpectationFailure>,
+    message: String,
+}
 
 struct Mock {
     registered_at: usize,
     calls: RefCell<VecDeque<Expected>>,
-    failure: MockFailure,
+    failure: Rc<RefCell<Option<MockFailure>>>,
 }
 impl ContractFunctionSet for Mock {
     fn call(&self, func: &Symbol, h: &Host, args: &[Val]) -> Option<Val> {
@@ -452,7 +455,18 @@ impl ContractFunctionSet for Mock {
             if next.result == ScVal::Error(ScError::WasmVm(ScErrorCode::InvalidAction)) {
                 panic!("mock contract panicked")
             }
-            return Val::try_from_val(h, &next.result).ok();
+            // A conversion error is a test setup failure. Returning None
+            // alone would let the caller catch it as a missing export.
+            return Val::try_from_val(h, &next.result)
+                .inspect_err(|e| {
+                    self.failure
+                        .borrow_mut()
+                        .get_or_insert_with(|| MockFailure {
+                            expectation: None,
+                            message: format!("invalid mock response for {}: {e:?}", next.method),
+                        });
+                })
+                .ok();
         }
         let ScVal::Symbol(actual) = &method else {
             return None;
@@ -462,16 +476,16 @@ impl ContractFunctionSet for Mock {
             expected: expected.map(|next| next.method),
             actual: actual.to_utf8_string_lossy(),
         };
-        self.failure.borrow_mut().get_or_insert_with(|| {
-            (
-                kind,
-                format!(
+        self.failure
+            .borrow_mut()
+            .get_or_insert_with(|| MockFailure {
+                expectation: Some(kind),
+                message: format!(
                     "unexpected mock call {} {}",
                     format_scval(&method),
                     format_scvals(&got)
                 ),
-            )
-        });
+            });
         None
     }
 }
@@ -603,7 +617,7 @@ pub struct Test<'a> {
     schema: &'a crate::ir::Contract,
     vars: BTreeMap<String, Binding>,
     mocks: BTreeMap<ContractId, Rc<Mock>>,
-    mock_failure: MockFailure,
+    mock_failure: Rc<RefCell<Option<MockFailure>>>,
     pub current: ContractId,
     pub diagnostics: Vec<HostEvent>,
     // Receiver whose pre-call implementation matches the test declarations.
@@ -613,6 +627,13 @@ pub struct Test<'a> {
     resources: Option<soroban_env_host::InvocationResources>,
 }
 impl<'a> Test<'a> {
+    fn public_method(&self, name: &str) -> Option<&'a crate::ir::Func> {
+        self.schema
+            .functions
+            .iter()
+            .find(|f| f.public && f.name == name)
+    }
+
     // Mutation reports credit failed test expectations, not evaluator or
     // harness errors. Record the distinction before formatting diagnostics.
     fn failed<T>(&mut self, kind: ExpectationFailure, message: impl Into<String>) -> Result<T> {
@@ -1075,12 +1096,7 @@ impl<'a> Test<'a> {
                 Some(root) => code == root,
                 None => code.0 == <[u8; 32]>::from(Sha256::digest(self.wasm)),
             })
-            .and_then(|_| {
-                self.schema
-                    .functions
-                    .iter()
-                    .find(|f| f.public && f.name == name)
-            })
+            .and_then(|_| self.public_method(name))
             .map(|method| LocalCall {
                 id: id.clone(),
                 method,
@@ -1195,8 +1211,9 @@ impl<'a> Test<'a> {
     ) -> Result<ScVal> {
         // Even if the contract caught a mock rejection, fail at the invoking
         // expression before `fails` or `try_call` can consume the host result.
-        if let Some((kind, message)) = self.mock_failure.take() {
-            return self.failed(kind, message);
+        if let Some(failure) = self.mock_failure.take() {
+            self.expectation_failed = failure.expectation;
+            return Err(failure.message);
         }
         match (result, mode) {
             (Err(e), CallMode::ExpectFail | CallMode::Try) => {
@@ -1311,6 +1328,7 @@ impl<'a> Test<'a> {
                     if matches!(
                         expr.kind,
                         ExprKind::Call { .. }
+                            | ExprKind::TryCall { .. }
                             | ExprKind::NamespacedCall { .. }
                             | ExprKind::InterfaceCall { .. }
                     ) && expr.at == call.expectation.0

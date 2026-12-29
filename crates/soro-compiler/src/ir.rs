@@ -581,6 +581,7 @@ pub fn check(mut source: syntax::Contract) -> Result<Typed> {
         if c.records.contains_key(name)
             || c.enums.contains_key(name)
             || c.schemas.contains_key(name)
+            || c.error_groups.contains_key(name)
             || name == "Error"
             || event.fields.iter().any(|(_, ty)| !ty.valid(&c))
         {

@@ -88,9 +88,8 @@ impl Parser<'_> {
             if self.testing && self.token() == "try" && self.tokens[self.pos + 1].0 != "call" {
                 self.pos += 1;
                 let method = self.ident()?;
-                let mut args = vec![Expr::new(at, ExprKind::Symbol(method))];
-                args.extend(self.args()?);
-                Expr::env(at, test_helpers::helper::try_call, args)
+                let args = self.args()?;
+                Expr::new(at, ExprKind::TryCall { method, args })
             } else if matches!(self.token(), "call" | "try") {
                 let try_call = self.eat("try");
                 self.need("call")?;
