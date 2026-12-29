@@ -163,6 +163,32 @@ fn map_lookups_record_decode_traps_only_when_validating_values() {
 }
 
 #[test]
+fn vector_access_records_element_validation_traps() {
+    let get = audit(
+        "contract C {
+        pub view fn get(v: [u32]) -> u32 { return v[0] }
+    }",
+    );
+    assert!(get.contains("trap(bounds, decode)"), "{get}");
+    let dynamic = audit(
+        "contract C {
+        pub view fn get(v: [Any]) -> Any { return v[0] }
+    }",
+    );
+    assert!(
+        dynamic.contains("trap(bounds)") && !dynamic.contains("decode"),
+        "{dynamic}"
+    );
+    let fold = audit(
+        "contract C {
+        view fn add(acc: u32, item: u32, i: u32) -> u32 { return acc + item }
+        pub view fn sum(v: [u32]) -> u32 { return fold(v, 0, add) }
+    }",
+    );
+    assert!(fold.contains("trap(arithmetic, decode)"), "{fold}");
+}
+
+#[test]
 fn external_call_results_have_distinct_call_site_labels() {
     let src = "contract C {
         event Changed('changed') { old_value: u32, new_value: u32 }

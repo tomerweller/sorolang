@@ -1249,6 +1249,51 @@ const NAMED_POLICY_NON_RETURN: &str =
     "policy inner.enable when !blocked() (no return on guard failure)";
 
 #[test]
+fn policy_guard_index_ignores_unguarded_outer_rules() {
+    let root = std::env::temp_dir().join(format!("soro-policy-index-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(
+        root.join("inner.soro"),
+        "contract Inner {
+            instance active: bool
+            pub fn enable() { write active = true }
+        }",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("middle.soro"),
+        r#"contract Middle {
+            module inner = "./inner"()
+            errors { Disabled = 2 }
+            instance stop: bool key 'STOP'
+            view fn blocked() -> bool { return read stop ?? false }
+            policy inner { when !blocked() else Disabled: enable }
+            export enable from inner
+        }"#,
+    )
+    .unwrap();
+    let outer = r#"contract Outer {
+        module middle = "./middle"()
+        policy middle { always: enable }
+        pub fn via() { middle.enable() }
+    }"#;
+    let guarantees = Source::new(outer, &root).guarantees().unwrap();
+    assert_eq!(guarantees.policies.len(), 1);
+    let policy = &guarantees.policies[0];
+    assert_eq!(policy.index, 0);
+    let claims = guarantees.report_claims();
+    assert!(
+        claims
+            .iter()
+            .any(|claim| claim.id == policy.id()
+                && claim.channel == soro::guarantees::Channel::Formal),
+        "{claims:?}"
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn policy_rule_names_preserve_module_boundaries() {
     let (root, _, _) = named_policy_sources("qualified");
     std::fs::write(

@@ -45,6 +45,9 @@ impl Checker<'_> {
         let base = &args[0].ty;
         if let Some(item) = base.item() {
             self.effects.insert(Effect::Trap(Trap::Bounds));
+            if *item != Type::Val {
+                self.effects.insert(Effect::Trap(Trap::Decode));
+            }
             return Ok((Kind::Builtin(Op::Get), item.clone()));
         }
         if *base == Type::Bytes {
@@ -749,7 +752,11 @@ impl Checker<'_> {
         } else if vec == Type::Bytes {
             Some(&index)
         } else {
-            Some(vec.item().ok_or((at, "expected vector".into()))?)
+            let item = vec.item().ok_or((at, "expected vector".into()))?;
+            if *item != Type::Val {
+                self.effects.insert(Effect::Trap(Trap::Decode));
+            }
+            Some(item)
         };
         let acc = self.operand(&mut a[1], args)?;
         for (i, callback) in a.iter_mut().enumerate().skip(2) {
