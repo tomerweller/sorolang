@@ -758,7 +758,7 @@ pub fn report(ir: &Typed, sources: &crate::diagnostic::SourceMap) -> (String, St
     );
     // Both lock checks compare the entire snapshot. Bump the header when
     // effect semantics change: an old body can match after a read disappears.
-    let mut baseline = format!("// soro-audit-lock v3\naudit {} {{\n", ir.contract.name);
+    let mut baseline = format!("// soro-audit-lock v4\naudit {} {{\n", ir.contract.name);
     for (key, chain) in &ir.contract.boundaries {
         for (path, rule) in chain {
             let status = if !ir.effects.contains_key(key) {
@@ -830,6 +830,11 @@ pub fn report(ir: &Typed, sources: &crate::diagnostic::SourceMap) -> (String, St
     }
     for name in ir.contract.named_types(storage_types, true) {
         writeln!(baseline, "    {}", declaration(&ir.contract, name)).unwrap();
+    }
+    for name in ir.contract.exact_records() {
+        if ir.contract.records.contains_key(name) {
+            writeln!(baseline, "    exact {name}").unwrap();
+        }
     }
     for f in ir.contract.functions.iter().filter(|f| f.public) {
         let review = inspect(ir, f);

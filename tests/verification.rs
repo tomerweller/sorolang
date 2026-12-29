@@ -311,7 +311,7 @@ fn audit_and_verify_reject_old_locks_even_when_the_body_matches() {
     instance sequence[]: u32 key "sequence"
 
     view value {
-        may { read(sequence) }
+        may { read(sequence), trap(decode) }
         read sequence
     }
 }
@@ -327,7 +327,7 @@ fn audit_and_verify_reject_old_locks_even_when_the_body_matches() {
             .output()
             .unwrap()
     };
-    let header = "// soro-audit-lock v3\n";
+    let header = "// soro-audit-lock v4\n";
     let baseline = soro::Source::new(&changed, &project.0)
         .audit_with_baseline()
         .unwrap()
@@ -335,6 +335,7 @@ fn audit_and_verify_reject_old_locks_even_when_the_body_matches() {
     assert_eq!(baseline.strip_prefix(header), Some(legacy));
     for old in [
         legacy.to_owned(),
+        format!("// soro-audit-lock v3\n{legacy}"),
         format!("// soro-audit-lock v2\n{legacy}"),
     ] {
         fs::write(&lock, &old).unwrap();
@@ -708,7 +709,7 @@ fn quick_mode_separates_runtime_evidence_from_proof_status() {
 #[test]
 fn failed_stages_preserve_evidence_and_skip_unearned_lock_checks() {
     let p = Project::new("stage-errors", ID);
-    fs::write(p.0.join("main.audit.lock"), "// soro-audit-lock v3\nstale").unwrap();
+    fs::write(p.0.join("main.audit.lock"), "// soro-audit-lock v4\nstale").unwrap();
     fs::write(p.0.join("main.spec.lock"), "stale").unwrap();
     fs::write(p.0.join("bad.wasm"), "invalid").unwrap();
     let out = Command::new(env!("CARGO_BIN_EXE_soro"))

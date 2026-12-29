@@ -265,12 +265,16 @@ impl Checker<'_> {
                     match &f.output {
                         Type::Void => (TryCall(target_method), Type::Named(OUTCOME.into())),
                         t if t.is_integer() || matches!(t, Type::Address | Type::Bool) => {
+                            self.effects.insert(Effect::Trap(Trap::Decode));
                             (TryCall(target_method), f.output.clone().optional())
                         }
                         _ => return Err((at, "unsupported recoverable result type".into())),
                     }
                 } else {
                     self.effects.insert(Effect::Call(method.clone()));
+                    if f.output != Type::Val {
+                        self.effects.insert(Effect::Trap(Trap::Decode));
+                    }
                     (Call(target_method), f.output.clone())
                 }
             }
@@ -345,6 +349,9 @@ impl Checker<'_> {
             ExprKind::StorageRead { target, mode } => {
                 let target = self.read(target, at)?;
                 let inner = target.storage().1.ty.clone();
+                if inner != Type::Val {
+                    self.effects.insert(Effect::Trap(Trap::Decode));
+                }
                 args.push(target);
                 match mode {
                     ReadMode::Optional => {

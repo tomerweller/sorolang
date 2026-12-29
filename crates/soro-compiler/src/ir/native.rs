@@ -373,7 +373,7 @@ impl Checker<'_> {
         {
             return Expr::new(at, Kind::Literal(literal), ty, vec![]);
         }
-        if matches!(op, Op::Fixed | Op::Decode) {
+        if matches!(op, Op::Fixed) || (matches!(op, Op::Decode) && ty != Type::Val) {
             self.effects.insert(Effect::Trap(Trap::Decode));
         } else if let Some((_, _, Some(effect))) = signatures::signature(op) {
             self.effects.insert(effect);

@@ -384,8 +384,13 @@ pub(super) fn dependencies(c: &Contract) -> [u8; 32] {
             layouts.insert(name, layout);
         }
     }
-    let bytes = serde_json::to_vec(&(storage, layouts, guarded, functions))
+    let mut bytes = serde_json::to_vec(&(storage, layouts, guarded, functions))
         .expect("serializable checked dependencies");
+    if !c.exact_records().is_empty() {
+        let exact = serde_json::to_vec(&("exact_records", c.exact_records()))
+            .expect("serializable exact record classification");
+        bytes.extend(exact);
+    }
     Sha256::digest(bytes).into()
 }
 

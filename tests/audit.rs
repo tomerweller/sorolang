@@ -189,6 +189,86 @@ fn vector_access_records_element_validation_traps() {
 }
 
 #[test]
+fn storage_reads_calls_and_casts_record_only_real_decode_traps() {
+    let storage = audit(
+        "contract C {
+            persistent saved: u32 key 's'
+            pub view fn load() -> u32 { return read saved ?? 0 }
+        }",
+    );
+    assert!(storage.contains("trap(decode)"), "{storage}");
+    let dynamic_storage = audit(
+        "contract C {
+            persistent saved: Any key 's'
+            pub view fn load() -> Any { return read saved ?? unit }
+        }",
+    );
+    assert!(!dynamic_storage.contains("decode"), "{dynamic_storage}");
+
+    let call = audit(
+        "contract C {
+            interface Other { fn price() -> u32 }
+            pub fn remote(target: Address) -> u32 { return call Other(target).price() }
+        }",
+    );
+    assert!(call.contains("trap(decode)"), "{call}");
+    let dynamic_call = audit(
+        "contract C {
+            interface Other { fn value() -> Any }
+            pub fn remote(target: Address) -> Any { return call Other(target).value() }
+        }",
+    );
+    assert!(!dynamic_call.contains("decode"), "{dynamic_call}");
+    let try_call = audit(
+        "contract C {
+            interface Other { fn price() -> u32 }
+            pub fn remote(target: Address) { _ = try call Other(target).price() }
+        }",
+    );
+    assert!(try_call.contains("trap(decode)"), "{try_call}");
+    let try_void = audit(
+        "contract C {
+            interface Other { fn ping() }
+            pub fn remote(target: Address) { _ = try call Other(target).ping() }
+        }",
+    );
+    assert!(!try_void.contains("decode"), "{try_void}");
+    let cast = audit(
+        "contract C {
+            pub view fn id(x: Any) -> Any { return x as Any }
+        }",
+    );
+    assert!(!cast.contains("decode"), "{cast}");
+}
+
+#[test]
+fn locks_track_exact_record_classification() {
+    let sparse = "contract Sparse {
+        struct Row { length: u32, tag: u32? }
+        persistent saved: Row key 's'
+        pub fn keep(r: Row) -> bool { return true }
+        pub view fn load() -> u32 {
+            let r = read saved ?? Row(length: 0, tag: none)
+            return r.length
+        }
+    }";
+    let exact = sparse.replace("return true", "let equal = r == r; return true");
+    let inspect = |text: &str| {
+        let source = Source::new(text, Path::new("."));
+        (
+            source.audit_with_baseline().unwrap().1,
+            source.guarantees().unwrap().render_lock(),
+        )
+    };
+    let (audit_before, spec_before) = inspect(sparse);
+    let (audit_after, spec_after) = inspect(&exact);
+    assert!(!audit_before.contains("exact Row"));
+    assert!(audit_after.contains("exact Row"));
+    assert_ne!(audit_before, audit_after);
+    assert_ne!(spec_before, spec_after);
+}
+
+#[test]
 fn external_call_results_have_distinct_call_site_labels() {
     let src = "contract C {
         event Changed('changed') { old_value: u32, new_value: u32 }
@@ -254,11 +334,11 @@ fn environment_reads_are_distinct_from_storage_through_helpers() {
     assert_eq!(
         source.analyze().unwrap(),
         "bounds: env:ledger_sequence, env:max_live_until_ledger, trap:arithmetic\n\
-         inspect: env:delegated_signers, env:ledger_sequence, env:ledger_timestamp, env:max_live_until_ledger, env:network_id, read:delegates, read:network, read:sequence, read:timestamp, trap:arithmetic\n"
+         inspect: env:delegated_signers, env:ledger_sequence, env:ledger_timestamp, env:max_live_until_ledger, env:network_id, read:delegates, read:network, read:sequence, read:timestamp, trap:arithmetic, trap:decode\n"
     );
     let (report, baseline) = source.audit_with_baseline().unwrap();
     for text in [report, baseline] {
-        assert!(text.contains("may { env(delegated_signers, ledger_sequence, ledger_timestamp, max_live_until_ledger, network_id), read(delegates, network, sequence, timestamp), trap(arithmetic) }"), "{text}");
+        assert!(text.contains("may { env(delegated_signers, ledger_sequence, ledger_timestamp, max_live_until_ledger, network_id), read(delegates, network, sequence, timestamp), trap(arithmetic, decode) }"), "{text}");
         assert_eq!(text.matches("read ").count(), 4, "{text}");
     }
 }
@@ -323,10 +403,12 @@ fn dynamic_and_interface_calls_have_separate_effects() {
     }";
     assert_eq!(
         soro::analyze(src).unwrap(),
-        "run: call:Other.dynamic, invoke, try:Other.dynamic\n"
+        "run: call:Other.dynamic, invoke, trap:decode, try:Other.dynamic\n"
     );
     let report = audit(src);
-    assert!(report.contains("may { call(Other.dynamic), invoke, try(Other.dynamic) }"));
+    assert!(
+        report.contains("may { call(Other.dynamic), invoke, trap(decode), try(Other.dynamic) }")
+    );
     assert_eq!(report.matches("call Other.dynamic target").count(), 2);
     assert!(report.contains("call interop::invoke target"));
     for call in [
