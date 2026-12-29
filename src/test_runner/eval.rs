@@ -1369,7 +1369,6 @@ impl Test<'_> {
         mode: CallMode,
     ) -> Result<ScVal> {
         let source = path.to_utf8_string_lossy();
-        #[cfg(feature = "meter-harness")]
         if self.paired_deployment == Some(source.as_str()) {
             if id != &self.current {
                 return Err("package deployment is not the selected target".into());

@@ -7,10 +7,10 @@ use sha2::{Digest, Sha256};
 #[cfg(test)]
 use soro::harness::{
     Call, CallMode, Code, Entries, Entry, Inputs, Nested, Program, RawLedger, Storage, Stored,
-    Test, XDR_LIMITS, address, callback_resources, compile_contract, contract, default_contract_id,
-    default_deployer, default_preimage, err, format_scval, format_scvals, frame_identity,
-    instance_key, invocation_costs as costs, nested, object, read_suite, snapshot, symbol, values,
-    vector, xdr,
+    Test, XDR_LIMITS, address, callback_resources, compile_contract, contract, costs,
+    default_contract_id, default_deployer, default_preimage, err, format_scval, format_scvals,
+    frame_identity, instance_key, nested, object, read_suite, snapshot, symbol, values, vector,
+    xdr,
 };
 #[cfg(test)]
 use soro_compiler::{

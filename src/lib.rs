@@ -29,7 +29,6 @@ pub use soro_compiler::{
     constant_contract, emit_certora, format_source, guarantees, publish,
 };
 #[doc(hidden)]
-#[cfg(feature = "meter-harness")]
 pub use test_runner::harness;
 #[doc(hidden)]
 pub use test_runner::resources;

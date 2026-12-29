@@ -2,10 +2,7 @@
 use super::*;
 
 pub type Storage = BTreeMap<LedgerKey, (ScVal, Option<u32>)>;
-#[cfg(feature = "meter-harness")]
 pub use super::harness::Stored;
-#[cfg(not(feature = "meter-harness"))]
-pub type Stored = Storage;
 pub type Code = BTreeMap<Option<Hash>, Option<u32>>;
 
 #[derive(PartialEq)]
@@ -78,11 +75,9 @@ fn restoration_cannot_hide_changes_to_dependencies_or_live_entries() {
     let key = (*instance_key(&contract([2; 32]))).clone();
     let state = |ttl| {
         let storage = Storage::from([(key.clone(), (ScVal::U32(7), Some(ttl)))]);
-        #[cfg(feature = "meter-harness")]
-        let storage = Stored::Raw(storage);
         Snapshot {
             implementation: Some(Hash([3; 32])),
-            storage,
+            storage: Stored::Raw(storage),
             code: Code::from([(Some(child.clone()), Some(ttl))]),
         }
     };
@@ -100,17 +95,11 @@ fn restoration_cannot_hide_changes_to_dependencies_or_live_entries() {
 }
 
 pub struct Call {
-    #[cfg(feature = "meter-harness")]
     pub expectation: (usize, String),
-    #[cfg(feature = "meter-harness")]
     pub inputs: super::harness::Inputs,
-    #[cfg(feature = "meter-harness")]
     pub exceeded: [bool; 4],
-    #[cfg(feature = "meter-harness")]
     pub nested: Vec<super::harness::Nested>,
-    #[cfg(feature = "meter-harness")]
     pub callback: Option<soroban_env_host::InvocationResources>,
-    #[cfg(feature = "meter-harness")]
     pub resources: Option<soroban_env_host::InvocationResources>,
     pub id: ContractId,
     pub deployment: bool,
@@ -187,14 +176,13 @@ pub fn snapshot(
     h: &Host,
     id: &ContractId,
     root: Option<&Hash>,
-    #[cfg(feature = "meter-harness")] raw: Option<&mut super::harness::RawLedger>,
+    raw: Option<&mut super::harness::RawLedger>,
 ) -> Result<Snapshot> {
     let mut data = BTreeMap::new();
     let mut code = Code::new();
     let mut implementation = None;
     let sequence: u32 = h.get_ledger_sequence().map_err(err)?.into();
     let entries = h.get_stored_entries().map_err(err)?;
-    #[cfg(feature = "meter-harness")]
     if let Some(raw) = raw {
         *raw = entries
             .iter()
@@ -243,11 +231,9 @@ pub fn snapshot(
     }) {
         code.insert(Some(root.clone()), ttl);
     }
-    #[cfg(feature = "meter-harness")]
-    let data = Stored::Raw(data);
     Ok(Snapshot {
         implementation,
-        storage: data,
+        storage: Stored::Raw(data),
         code,
     })
 }
