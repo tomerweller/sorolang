@@ -17,6 +17,7 @@ LOCAL = [
     "critical", "translation::checked_u32_arithmetic",
     "amm::stopped_trade_preserves_the_normalized_prefix",
     "amm::trade_comparison_preserves_dependency_expiry_and_unrelated_bytes",
+    "amm::trade_module_inventory_matches_the_executed_calls",
     "blend::callable_types_require_transitive_definitions",
     "integration::stopped_host_preserves_observations_and_runs_other_builds",
 ]
