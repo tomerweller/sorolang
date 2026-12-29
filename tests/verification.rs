@@ -1745,8 +1745,22 @@ fn sparse_record_bindings_preserve_declared_fields_and_optional_absence() {
         assert events[0][2].length == 42
         assert auths[0][1][2][1].length == 42
         assert measure(['length': 42]) == 42
+        let row: Row = ['length': 42]
+        let updated: Row = row.with('length', 43)
+        assert updated.length == 43
     }";
     assert_eq!(soro::run_tests(source).unwrap(), 1);
+    let unknown = "contract Sparse {
+        struct Row { length: u32, tag: u32? }
+        pub fn noop() {}
+    }
+    test \"unknown update\" {
+        let row: Row = ['length': 42]
+        let bad: Row = row.with('extra', 1)
+        assert bad.length == 42
+    }";
+    let error = soro::run_tests(unknown).unwrap_err();
+    assert!(error.contains("expected Row"), "{error}");
 
     let exact = "contract Exact {
         struct Row { length: u32, tag: u32? }

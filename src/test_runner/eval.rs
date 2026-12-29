@@ -596,7 +596,7 @@ impl Test<'_> {
             }
             _ => return Err(format!("unknown test expression .{name}")),
         }
-        target.checked(self.schema, ty.as_ref())
+        target.checked_update(self.schema, ty.as_ref())
     }
 
     fn eval_call(&mut self, name: &str, raw_args: &[Expr], mode: CallMode) -> Result<Binding> {

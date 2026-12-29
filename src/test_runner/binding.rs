@@ -257,6 +257,34 @@ impl Binding {
         Ok(Self::typed(v, ty))
     }
 
+    // A typed record update may omit optional fields but cannot introduce
+    // keys outside its declaration.
+    pub(super) fn checked_update(self, c: &Contract, ty: Option<&Type>) -> Result<Self> {
+        if let (Some(Type::Named(name)), Self::Map { entries, .. }) = (ty, &self)
+            && let Some(fields) = c.records.get(name)
+        {
+            for (key, _) in entries {
+                let value = key.clone().value()?;
+                let ScVal::Symbol(symbol) = value else {
+                    return Err(format!(
+                        "expected {name}, found {}",
+                        format_scval(&self.clone().value()?)
+                    ));
+                };
+                if !fields
+                    .iter()
+                    .any(|(field, _)| field.as_bytes() == symbol.0.as_slice())
+                {
+                    return Err(format!(
+                        "expected {name}, found {}",
+                        format_scval(&self.clone().value()?)
+                    ));
+                }
+            }
+        }
+        self.checked(c, ty)
+    }
+
     pub(super) fn value(self) -> Result<ScVal> {
         match self {
             Self::Wire(v, _) => Ok(v),
