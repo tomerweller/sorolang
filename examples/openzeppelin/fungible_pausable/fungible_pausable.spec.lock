@@ -179,4 +179,4 @@ requirements { // Evidence collected separately from proofs.
     runtime transfer_from: ensures spends_live_allowance(from, spender, amount) // Fungible
     runtime unpause: ensures unchanged(token.grants) // inferred
 }
-// obligations: sha256:c6421a08db941f71832bb5fa6bc79494f37649df911ad49121c6dd53e37104a8
+// obligations: sha256:5401558388b03b1f3d15a0ae5c07b567e836b2971deb0a7de9fb617c11798299
