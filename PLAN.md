@@ -1,6 +1,6 @@
 # Soro implementation and acceptance plan
 
-After M8: [correctness gates C1–C10](correctness/PLAN.md).
+See also the [correctness gates C1–C10](correctness/PLAN.md).
 
 Success means a developer can write, test and deploy a Stellar contract without learning Rust or WebAssembly, while existing Stellar clients can use it unchanged. All thresholds below are targets, not measured results. Correctness and security are release gates, not tradeoffs.
 
@@ -14,42 +14,13 @@ Use native WASM locals internally when appropriate. Validate and encode Soroban 
 
 Guarantees are extracted from structured, typed contract IR **before** stack lowering or optimization, then proven on the unmodified release WASM with Certora Prover. Ordinary builds do not require the prover. Developers write specifications in native `spec` blocks. `soro verify` proves them and compares the result with the `.spec.lock` baseline; `soro emit-certora` writes the rule bundle and its assumptions. Soro first prototyped a Lean 4 model backend and replaced it with Certora. See [semantic rules, proof boundaries and the retired Lean proofs](spec/verification.md).
 
-| When | Required evidence |
-|---|---|
-| M1–M3 retrofit | Reject recursive call cycles, preserve expression types and source sites, test evaluation order, expose transitive per-function footprints via `soro analyze`. |
-| M4–M5 | Keep checked operators, conditional branches, ledger reads/writes/deletes, TTL, both authorization forms, checks, events and both call forms distinct. Test first failure, rollback and successful calls with bad receipts. |
-| M6–M7 | Report token write sets. Reject private state access from parents/siblings, indirect policy bypasses and storage-key collisions. Test negative compositions. |
-| After M6, alongside M7–M8 | Prototype a proof backend for Tallies, Swap and Harbor. Report unsupported nodes and assumptions; never silently approximate a proof. Track independently of WASM conformance. |
-| After M8 | Prove every locked example with the pinned Certora Prover on its release WASM and compare coverage-annotated `.spec.lock` baselines. Extend rule coverage alongside new IR features, and list unmodeled claims instead of counting them as proven. |
+Keep checked operators, conditional branches, ledger reads, writes and deletes, TTL, both authorization forms, checks, events and both call forms distinct in the IR. Report unsupported nodes and assumptions; never silently approximate a proof. Extend rule coverage alongside new IR features, and list unmodeled claims instead of counting them as proven.
 
-## Vertical milestones
+## Status
 
-| Step | Deliverable | Demonstration |
-|---|---|---|
-| M0 | Direct WASM backend spike | A spec-bearing `answer() -> u32` executes as 42 on the official host without a parser |
-| M1 | Lexer, parser, diagnostics and typed arithmetic | Compile source functions; check arguments, results and overflow |
-| M2 | Counter | Read, default, update and persist a ledger value across invocations |
-| M3 | Addresses and authorization | Per-user persistent state, full and scoped auth, negative tests |
-| M4 | Data and effects | Structs, enums, matching, optionals, numbered errors, events, TTL and view checking |
-| M5 | Cross-contract calls | Checked i128, token transfers, swaps, rollback and distinct recoverable failure paths |
-| M6 | Fungible token | Complete SEP-41 contract, Rust client interoperability |
-| M7 | Reuse | Encapsulated modules, named groups, exhaustive policies and standard library |
-| M8 | Conformance | Pinned example suite, differential testing, effect and benchmark reports; publish separate proof coverage status |
+The language, standard library and conformance suite have working demonstrations. The [conformance results](conformance/README.md) and [proof coverage](spec/verification.md) are reported separately. A passing local host test is not evidence of testnet deployment. The release gates below have broader criteria than the demonstrations.
 
-Merge changes through pull requests after CI passes. Record test commands and evidence for each gate. A passing local host test is not evidence of testnet deployment.
-
-### Execution record
-
-The M0–M8 vertical prototypes have working demonstrations. Release gates below have broader criteria than the demonstrations.
-
-| Steps | Evidence |
-|---|---|
-| M0–M3 | [ABI tests](tests/contract.rs), [language tests](tests/language.rs), [source counter](examples/soroban-examples/counter/counter.soro). Protocol 30 testnet `CDKEZUFYWFHNPROBLRNBSWKE5HR3Q3AFBYOSDBXXHXVZ4WUSKIUU2FXN`, SHA-256 `2ff7e0510072ea48f8e839071bf38b9f1a5c0b2c718f4ee8106bb42d49b85360`; [deployment](https://stellar.expert/explorer/testnet/tx/5b294069b3ee22682767acccbc056bcf8257819bce154369d7c66c3484f7fa4a), [first call](https://stellar.expert/explorer/testnet/tx/d752424dfe08b572ac9f1b75299c83f8624564a9f491ba79dc5723c0a58fb025), [second call](https://stellar.expert/explorer/testnet/tx/13ea2fad60769e8c095f6b9597ec29817b80034c66f9bb244aaf332d1d7dd7f4). |
-| M4–M5 | [Records](examples/records/records.soro), [signed arithmetic, rollback and void receipts](tests/calls.rs), [IR](crates/soro-compiler/src/ir.rs). `soro analyze examples/records/records.soro` distinguishes reads, writes, deletes and TTL. |
-| M6–M7 | [SEP-41 client](tests/token.rs), [policies and negative compositions](tests/modules.rs), [Certora policy rules](tests/certora.rs). `approve` in Harbor writes grants only; the guard applies on local and exported mutation paths. |
-| M8 | [16 differential traces against 19 reference modules](conformance/README.md), [paired size, CPU, memory, footprint and source reports](conformance/RESULTS.md). Run `cargo test --locked` for local tests, `python conformance/build.py` then `python conformance/report.py` for paired runs. The [Certora proofs](spec/verification.md) run separately under Certora Prover 8.22.0-soro.3. |
-
-Outstanding beyond these demonstrations: full nested ABI validation, [recoverable calls](docs/src/content/docs/language/calls.md) for results beyond void, integers, addresses and Booleans, more general module and generic support, production tooling, assurance and developer studies. Live testnet evidence is for the M0 constant and source counter only. The measured scenarios are not a statement of equivalence for arbitrary inputs.
+Outstanding: full nested ABI validation, [recoverable calls](docs/src/content/docs/language/calls.md) for results beyond void, integers, addresses and Booleans, more general module and generic support, production tooling, assurance and developer studies. Live testnet evidence is for the constant contract and source counter recorded below only. The measured scenarios are not a statement of equivalence for arbitrary inputs.
 
 ## Release gates
 
@@ -59,9 +30,11 @@ Outstanding beyond these demonstrations: full nested ABI validation, [recoverabl
 - [x] Register and execute it on the official Soroban host.
 - [x] Deploy the same artifact to Stellar testnet and invoke via Stellar CLI. Record network, artifact hash, contract ID and transaction evidence.
 
-M0 evidence: [host and specification tests](tests/contract.rs) pass with `cargo test --locked`. `cargo run --locked --example answer` emits SHA-256 `7fde1d40dff67a506be26d73b64328ae0c6f9deb7fe29cc01bc37721a86c1700`.
+Constant contract evidence: [host and specification tests](tests/contract.rs) pass with `cargo test --locked`. `cargo run --locked --example answer` emits SHA-256 `7fde1d40dff67a506be26d73b64328ae0c6f9deb7fe29cc01bc37721a86c1700`.
 
 Stellar CLI 30.0.1, testnet protocol 30: [uploaded unchanged](https://stellar.expert/explorer/testnet/tx/edfa308ee7a11f83fb94d2c4ee8eca6da4a73e731040bc250dd8d1102d192637) with `--optimize=false`, [deployed](https://stellar.expert/explorer/testnet/tx/ce02d554b34d5a38350c2c93f3c039247c8330837978d11cd5643ccf66c44679) as `CCUOXVPFBP4TZ4W6Z3AZJMVPVCSUJ3L2AQERNZQ3CREUVMVML6ZLCFHO`, and [invoked](https://stellar.expert/explorer/testnet/tx/ac18950c1e887c42145a51d6bb252d5e8845aed2317263208f610c82dc4d55df) with `--send=yes`. Result: `42`.
+
+[Source counter](examples/soroban-examples/counter/counter.soro) on protocol 30 testnet: `CDKEZUFYWFHNPROBLRNBSWKE5HR3Q3AFBYOSDBXXHXVZ4WUSKIUU2FXN`, SHA-256 `2ff7e0510072ea48f8e839071bf38b9f1a5c0b2c718f4ee8106bb42d49b85360`; [deployment](https://stellar.expert/explorer/testnet/tx/5b294069b3ee22682767acccbc056bcf8257819bce154369d7c66c3484f7fa4a), [first call](https://stellar.expert/explorer/testnet/tx/d752424dfe08b572ac9f1b75299c83f8624564a9f491ba79dc5723c0a58fb025), [second call](https://stellar.expert/explorer/testnet/tx/13ea2fad60769e8c095f6b9597ec29817b80034c66f9bb244aaf332d1d7dd7f4).
 
 ### 2. Minimum viable language
 

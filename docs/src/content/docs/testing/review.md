@@ -56,7 +56,7 @@ If Soro rejects an audit lock's format, regenerate it from the previously review
 | Evidence | Pull requests | Pushes to main | Reproduce locally |
 | --- | --- | --- | --- |
 | Rust tests, companion discovery and imported names | Every PR | Yes | `cargo test --locked` |
-| Executable reference and site links | Every PR | Reference workflow via CI | Build the CLI, then run `npm --prefix docs run check` and `npm --prefix docs run build` |
+| Executable reference and site links | Every PR | Reference workflow via CI | Run `npm --prefix docs run check` and `npm --prefix docs run build` |
 | Locked proofs, reachability and negative controls | Selected inputs including compiler, library, contract and proof locks | Yes | `python3 tests/verify_ci.py` and `cargo test --locked --test certora -- --ignored` |
 | Differential runs, SDK replay and resource comparisons | Selected compiler, contract, inventory and comparison inputs | Yes | [Conformance setup](https://github.com/tomerweller/sorolang/tree/main/conformance) |
 | PageBook SDK replay | Every PR | Yes | `python3 examples/pagebook/replay.py` |
