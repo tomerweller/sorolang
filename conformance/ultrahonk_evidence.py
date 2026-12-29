@@ -205,7 +205,6 @@ def negative_controls(name, journal):
 
 
 def validate(directory):
-    require({p.stem for p in directory.glob("*.jsonl")} == SUITES.keys(), "unexpected UltraKeccak inventory")
     gaps = []
     failures = []
     for name in SUITES:
@@ -213,6 +212,9 @@ def validate(directory):
             journal = list(records(directory / f"{name}.jsonl"))
             gaps.extend(check(name, journal))
             negative_controls(name, journal)
+    with attempt(failures, "journal inventory"):
+        extra = sorted({p.stem for p in directory.glob("*.jsonl")} - SUITES.keys())
+        require(not extra, f"unexpected UltraKeccak journals: {extra}")
     if gaps:
         failures.append(ValueError("SDK30 mismatches:\n" + "\n".join(gaps)))
     if failures:

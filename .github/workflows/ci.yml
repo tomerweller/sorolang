@@ -356,16 +356,18 @@ jobs:
       - name: Check conformance builders and evidence readers
         if: *tools-ready
         run: python3 -m unittest discover -s conformance
-      - name: Compare all three pinned Soroswap inventories
+      - name: Measure pinned Soroswap calls and linker probes
         if: ${{ !cancelled() && steps.soroswap.outcome == 'success' }}
         shell: bash
         env:
-          SORO_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
           SORO_METER_CASE: soroswap_
           SORO_METER_EVIDENCE: target/soroswap.jsonl
-        run: |
-          cargo test --locked --release -p soro-conformance --lib amm_invocations -- --exact --ignored --nocapture --test-threads=1
-          python3 conformance/check_soroswap.py
+        run: cargo test --locked --release -p soro-conformance --lib amm_invocations -- --exact --ignored --nocapture --test-threads=1
+      - name: Compare all three pinned Soroswap inventories
+        if: ${{ !cancelled() && steps.soroswap.outcome == 'success' }}
+        env:
+          SORO_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: python3 conformance/check_soroswap.py
       - uses: *upload
         if: always() && hashFiles('target/soroswap*.jsonl') != ''
         with:
@@ -377,28 +379,29 @@ jobs:
             conformance/soroswap-markers.txt
             conformance/soroswap-sdk30.txt
             conformance/soroswap-limits.json
-      - name: Compare pinned Aquarius deployments, calls and linker probes
+      - name: Measure pinned Aquarius calls and linker probes
         if: ${{ !cancelled() && steps.aquarius.outcome == 'success' }}
-        run: |
-          cargo test --locked --release -p soro-conformance --lib amm_invocations -- --exact --ignored --nocapture
-          python3 conformance/paired.py aquarius target/aquarius.jsonl
         env:
           SORO_METER_CASE: aquarius_
           SORO_METER_EVIDENCE: target/aquarius.jsonl
+        run: cargo test --locked --release -p soro-conformance --lib amm_invocations -- --exact --ignored --nocapture
+      - name: Compare pinned Aquarius deployments, calls and linker probes
+        if: ${{ !cancelled() && steps.aquarius.outcome == 'success' }}
+        run: python3 conformance/paired.py aquarius target/aquarius.jsonl
       - uses: *upload
         if: always() && hashFiles('target/aquarius.jsonl') != ''
         with:
           name: aquarius-costs
           path: target/aquarius.jsonl
-      - name: Check Reflector specs, behavior and every resource field
+      - name: Measure Reflector specs, behavior and every resource field
         if: ${{ !cancelled() && steps.reflector.outcome == 'success' }}
         env:
           SORO_METER_CASE: reflector
           SORO_METER_EVIDENCE: target/reflector-costs.jsonl
-        shell: bash
-        run: |
-          cargo test --locked --release -p soro-conformance --lib protocol_invocations -- --exact --ignored --nocapture
-          python3 conformance/paired.py reflector target/reflector-costs.jsonl
+        run: cargo test --locked --release -p soro-conformance --lib protocol_invocations -- --exact --ignored --nocapture
+      - name: Check Reflector evidence
+        if: ${{ !cancelled() && steps.reflector.outcome == 'success' }}
+        run: python3 conformance/paired.py reflector target/reflector-costs.jsonl
       - uses: *upload
         if: always() && hashFiles('target/reflector-costs.jsonl') != ''
         with:
@@ -407,15 +410,15 @@ jobs:
             target/reflector-costs.jsonl
             target/reference/matched/reflector_*/*.revision
             conformance/reflector-sdk30.txt
-      - name: Check Governor interfaces, effects and per-call costs
+      - name: Measure Governor interfaces, effects and per-call costs
         if: ${{ !cancelled() && steps.governor.outcome == 'success' }}
-        shell: bash
         env:
           SORO_METER_CASE: governor_
           SORO_METER_EVIDENCE: target/governor.jsonl
-        run: |
-          cargo test --locked --release -p soro-conformance --lib protocol_invocations -- --exact --ignored --nocapture --test-threads=1
-          python3 conformance/paired.py governor target/governor.jsonl
+        run: cargo test --locked --release -p soro-conformance --lib protocol_invocations -- --exact --ignored --nocapture --test-threads=1
+      - name: Check Governor evidence
+        if: ${{ !cancelled() && steps.governor.outcome == 'success' }}
+        run: python3 conformance/paired.py governor target/governor.jsonl
       - uses: *upload
         if: always() && hashFiles('target/governor.jsonl') != ''
         with:
@@ -446,7 +449,7 @@ jobs:
           mkdir target/ultrahonk
           SORO_STOCK_EVIDENCE=target/ultrahonk "${gate[@]}" --test-threads=1
       - name: Check UltraKeccak coverage, costs and negative controls
-        if: ${{ !cancelled() && steps.ultrahonk.outcome == 'success' }}
+        if: ${{ !cancelled() && (steps.ultrahonk.outcome == 'success' || hashFiles('target/ultrahonk/*.jsonl') != '') }}
         run: python3 conformance/ultrahonk_evidence.py target/ultrahonk
       - uses: *upload
         if: ${{ !cancelled() && hashFiles('target/ultrahonk/*.jsonl') != '' }}

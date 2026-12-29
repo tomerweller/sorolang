@@ -90,6 +90,28 @@ class PinsManifest(unittest.TestCase):
             self.assertTrue(any("broken round controls" in text for text in messages))
             self.assertTrue(any("gap nethermind_vectors" in text for text in messages))
 
+    def test_ultrahonk_validation_reports_missing_and_extra_journals(self):
+        with TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            missing = "nethermind_vectors"
+            for name in ultrahonk_evidence.SUITES:
+                if name != missing:
+                    (directory / f"{name}.jsonl").write_text("")
+            (directory / "stale.jsonl").write_text("")
+            with mock.patch.object(ultrahonk_evidence, "check", return_value=[]), \
+                 mock.patch.object(ultrahonk_evidence, "negative_controls"):
+                with self.assertRaises(ExceptionGroup) as caught:
+                    ultrahonk_evidence.validate(directory)
+            attempted = {
+                note
+                for error in caught.exception.exceptions
+                for note in getattr(error, "__notes__", [])
+            }
+            self.assertIn(missing, attempted)
+            self.assertIn("journal inventory", attempted)
+            messages = [str(error) for error in caught.exception.exceptions]
+            self.assertTrue(any("stale" in text for text in messages))
+
     def test_python_consumers_bind_to_manifest(self):
         self.assertEqual(stock.REVISION, PINS["stellar"][1])
         self.assertEqual(paired_artifacts.PAGEBOOK_REVISION, PINS["pagebook"][1])
