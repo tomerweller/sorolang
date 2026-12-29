@@ -9,7 +9,7 @@ pub(super) use arithmetic::literal;
 pub(super) use builder::RuleBuilder;
 
 use super::{
-    Bundle, HarnessRule, Rule, RuleKind, SkippedClaim,
+    Bundle, HarnessRule, Rule, SkippedClaim,
     wasm::{Linker, assemble, parse_module, verify_rule_memory_isolation},
 };
 use crate::{
@@ -22,7 +22,7 @@ use sha2::{Digest, Sha256};
 use soroban_env_common::Tag;
 use std::collections::{BTreeMap, BTreeSet};
 use terms::collect_reads;
-use wasm_encoder::{Instruction as I, ValType};
+use wasm_encoder::{Function, Instruction as I, ValType};
 
 #[derive(Default)]
 struct Imports {
@@ -143,12 +143,22 @@ fn sanitize_id(name: &str) -> String {
         .join("_")
 }
 
+struct BuiltRule {
+    rule: Rule,
+    params: Vec<ValType>,
+    body: Function,
+    needs_memory: bool,
+}
+
 struct BundleContext<'a> {
     contract: &'a Contract,
     imp: &'a Imports,
     fn_index: &'a BTreeMap<String, u32>,
     rule_data: Vec<u8>,
     rule_symbols: BTreeMap<String, usize>,
+    rules: Vec<Rule>,
+    bodies: Vec<HarnessRule>,
+    needs_memory: bool,
 }
 
 impl<'a> BundleContext<'a> {
@@ -159,6 +169,13 @@ impl<'a> BundleContext<'a> {
             &mut self.rule_data,
             &mut self.rule_symbols,
         )
+    }
+
+    fn push(&mut self, built: BuiltRule) {
+        self.needs_memory |= built.needs_memory;
+        self.bodies
+            .push((built.rule.name.clone(), built.params, built.body));
+        self.rules.push(built.rule);
     }
 }
 
@@ -257,34 +274,20 @@ pub(super) fn build_bundle(release: &super::Release) -> Result<Bundle, String> {
         fn_index: &fn_index,
         rule_data: vec![],
         rule_symbols: BTreeMap::new(),
+        rules: vec![],
+        bodies: vec![],
+        needs_memory: false,
     };
-    let mut rules = vec![];
-    let mut rule_bodies: Vec<HarnessRule> = vec![];
     let mut skipped = vec![];
-    let mut needs_memory = false;
 
     // Named scenarios have independent assumptions. Never apply them to an
     // inferred method rule, a policy or an invariant.
     for (name, scenario) in &guarantees.rules {
         for witness in [false, true] {
-            let (params, body, mem) = ctx
-                .build_scenario(scenario, witness)
+            let built = ctx
+                .build_scenario(name, scenario, witness)
                 .map_err(|why| format!("verification incomplete: rule {name}: {why}"))?;
-            needs_memory |= mem;
-            let prefix = if witness { "witness" } else { "rule" };
-            let export = format!("__certora_{prefix}_{}", sanitize_id(name));
-            rule_bodies.push((export.clone(), params, body));
-            rules.push(Rule {
-                name: export,
-                kind: if witness {
-                    RuleKind::Reachability
-                } else {
-                    RuleKind::Method
-                },
-                method: "*".into(),
-                claims: vec![ClaimId::scenario(scenario.statement(name))],
-                expect_violation: false,
-            });
+            ctx.push(built);
         }
     }
 
@@ -292,16 +295,12 @@ pub(super) fn build_bundle(release: &super::Release) -> Result<Bundle, String> {
     // normally, and each distinct violating predicate must itself be satisfiable.
     let mut policy_sat_seen: BTreeSet<(String, bool)> = BTreeSet::new();
     for policy in &guarantees.policies {
-        if let Some((rule, params, func, mem)) = ctx.build_policy_rule(policy) {
-            needs_memory |= mem;
-            rule_bodies.push((rule.name.clone(), params, func));
-            rules.push(rule);
+        if let Some(rule) = ctx.build_policy_rule(policy) {
+            ctx.push(rule);
             if policy_sat_seen.insert((policy.predicate.clone(), policy.negated))
-                && let Some((sat, s_params, s_func, s_mem)) = ctx.build_policy_sat_rule(policy)
+                && let Some(sat) = ctx.build_policy_sat_rule(policy)
             {
-                needs_memory |= s_mem;
-                rule_bodies.push((sat.name.clone(), s_params, s_func));
-                rules.push(sat);
+                ctx.push(sat);
             }
         } else {
             skipped.push(SkippedClaim {
@@ -332,22 +331,16 @@ pub(super) fn build_bundle(release: &super::Release) -> Result<Bundle, String> {
             });
             continue;
         }
-        if let Some((rule, params, func, mem)) =
-            ctx.build_method_rule(method_name, method, &supported, false)
-        {
-            needs_memory |= mem;
-            rule_bodies.push((rule.name.clone(), params, func));
-            rules.push(rule);
-            let (reach, r_params, r_func, r_mem) = ctx
+        if let Some(rule) = ctx.build_method_rule(method_name, method, &supported, false) {
+            ctx.push(rule);
+            let reach = ctx
                 .build_method_rule(method_name, method, &supported, true)
                 .ok_or_else(|| {
                     format!(
                         "verification incomplete: missing successful-return witness for {method_name}"
                     )
                 })?;
-            needs_memory |= r_mem;
-            rule_bodies.push((reach.name.clone(), r_params, r_func));
-            rules.push(reach);
+            ctx.push(reach);
         } else {
             for claim in supported {
                 skipped.push(SkippedClaim {
@@ -400,23 +393,17 @@ pub(super) fn build_bundle(release: &super::Release) -> Result<Bundle, String> {
 
         // 3a. Base / initialization rule (empty storage, plus __constructor if present).
         let ctor = guarantees.methods.get("__constructor");
-        if let Some((init_rule, init_params, init_func, init_mem)) =
-            ctx.build_invariant_init_rule(inv_idx, inv, ctor, false)
-        {
-            needs_memory |= init_mem;
-            rule_bodies.push((init_rule.name.clone(), init_params, init_func));
-            rules.push(init_rule);
+        if let Some(init_rule) = ctx.build_invariant_init_rule(inv_idx, inv, ctor, false) {
+            ctx.push(init_rule);
             if ctor.is_some() {
-                let (reach, r_params, r_func, r_mem) = ctx
+                let reach = ctx
                     .build_invariant_init_rule(inv_idx, inv, ctor, true)
                     .ok_or_else(|| {
                         format!(
                             "verification incomplete: missing initialization witness for invariant {inv_idx}"
                         )
                     })?;
-                needs_memory |= r_mem;
-                rule_bodies.push((reach.name.clone(), r_params, r_func));
-                rules.push(reach);
+                ctx.push(reach);
             }
         } else {
             missing_parts.push(if ctor.is_some() {
@@ -427,10 +414,8 @@ pub(super) fn build_bundle(release: &super::Release) -> Result<Bundle, String> {
         }
 
         // 3b. Pre-state satisfiability witness (rejects vacuous invariants like `invariant false`).
-        if let Some((sat, s_params, s_func, s_mem)) = ctx.build_invariant_sat_rule(inv_idx, inv) {
-            needs_memory |= s_mem;
-            rule_bodies.push((sat.name.clone(), s_params, s_func));
-            rules.push(sat);
+        if let Some(sat) = ctx.build_invariant_sat_rule(inv_idx, inv) {
+            ctx.push(sat);
         } else {
             missing_parts.push("satisfiability".into());
         }
@@ -440,12 +425,8 @@ pub(super) fn build_bundle(release: &super::Release) -> Result<Bundle, String> {
             if method_name == "__constructor" {
                 continue;
             }
-            if let Some((rule, params, func, mem)) =
-                ctx.build_invariant_rule(inv_idx, inv, method_name, method)
-            {
-                needs_memory |= mem;
-                rule_bodies.push((rule.name.clone(), params, func));
-                rules.push(rule);
+            if let Some(rule) = ctx.build_invariant_rule(inv_idx, inv, method_name, method) {
+                ctx.push(rule);
             } else {
                 missing_parts.push(method_name.clone());
                 skipped.push(SkippedClaim {
@@ -467,11 +448,11 @@ pub(super) fn build_bundle(release: &super::Release) -> Result<Bundle, String> {
         }
     }
 
-    if needs_memory {
+    if ctx.needs_memory {
         verify_rule_memory_isolation(&parsed, &ctx.rule_data)?;
     }
 
-    let wasm = assemble(linker, rule_bodies, ctx.rule_data, needs_memory)?;
+    let wasm = assemble(linker, ctx.bodies, ctx.rule_data, ctx.needs_memory)?;
     let release_sha256 = hex::encode(Sha256::digest(release_wasm));
 
     Ok(Bundle {
@@ -481,7 +462,7 @@ pub(super) fn build_bundle(release: &super::Release) -> Result<Bundle, String> {
             .collect(),
         wasm,
         release_sha256,
-        rules,
+        rules: ctx.rules,
         skipped,
         bounded_i128: bounded_i128 && uses_i128(c, guarantees),
         full_width_i128: !bounded_i128 && uses_i128(c, guarantees),

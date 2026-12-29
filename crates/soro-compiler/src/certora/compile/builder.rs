@@ -1,10 +1,11 @@
 //! Low-level WASM builder for Certora verification rules, storage reads,
 //! parameter encoding, and value decoding.
 use super::{
-    I64_TAGS, I128_TAGS, Imports, U64_TAGS, ValSort, input_tags, is_int_sort, read_cache_key,
+    BuiltRule, I64_TAGS, I128_TAGS, Imports, U64_TAGS, ValSort, input_tags, is_int_sort,
+    read_cache_key,
 };
 use crate::{
-    certora::{RULE_DATA_BASE, RULE_KEY_CAPACITY, RULE_SCRATCH, SMALL_I128_BOUND},
+    certora::{RULE_DATA_BASE, RULE_KEY_CAPACITY, RULE_SCRATCH, Rule, SMALL_I128_BOUND},
     ir::{Contract, Literal, Type},
     spec::Term,
     syntax::{Storage, StorageKey},
@@ -67,8 +68,6 @@ pub(in crate::certora) struct RuleBuilder<'a> {
     pub(super) initial_tags: BTreeSet<(String, Vec<Term>)>,
     pub(super) old_presence: BTreeMap<ReadKey, u32>,
     pub(super) old_addresses: BTreeMap<(String, String), (u32, u32)>,
-    /// Pre-state cached `unchanged` probes `(has_local, val_local, key_local_opt)`.
-    pub(super) old_unchanged: Vec<(String, Option<u32>, u32, u32)>,
     pub(super) result_local: Option<(u32, Type)>,
     /// Accumulated `i32` (0/1) flag for internal checks (post-state tag checks,
     /// bare storage presence, and integer overflow checks) folded into each
@@ -76,7 +75,7 @@ pub(in crate::certora) struct RuleBuilder<'a> {
     checks_ok: Option<u32>,
     checks_dirty: bool,
     pub(super) reads: ReadMode,
-    pub(super) needs_memory: bool,
+    needs_memory: bool,
 }
 
 impl<'a> RuleBuilder<'a> {
@@ -101,7 +100,6 @@ impl<'a> RuleBuilder<'a> {
             initial_tags: BTreeSet::new(),
             old_presence: BTreeMap::new(),
             old_addresses: BTreeMap::new(),
-            old_unchanged: vec![],
             result_local: None,
             checks_ok: None,
             checks_dirty: false,
@@ -629,6 +627,17 @@ impl<'a> RuleBuilder<'a> {
         }
         if is_int_sort(sort) {
             self.extend_integer(sort, high);
+        }
+    }
+
+    pub(super) fn build(self, rule: Rule) -> BuiltRule {
+        let needs_memory = self.needs_memory;
+        let (params, body) = self.finish();
+        BuiltRule {
+            rule,
+            params,
+            body,
+            needs_memory,
         }
     }
 

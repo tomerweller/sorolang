@@ -1,7 +1,7 @@
 //! Certora rule builders for scenarios, policies, methods, and invariants.
 use super::{
-    BundleContext, RuleBuilder, ValSort, builder::ReadMode, is_int_sort, param_wasm_type,
-    sanitize_id, terms::collect_reads,
+    BuiltRule, BundleContext, RuleBuilder, ValSort, builder::ReadMode, is_int_sort,
+    param_wasm_type, sanitize_id, terms::collect_reads,
 };
 use crate::{
     certora::{
@@ -16,7 +16,7 @@ use crate::{
     syntax::{BinaryOp, RuleGoal, RuleStep},
 };
 use soroban_env_common::Tag;
-use wasm_encoder::{BlockType, Function, Instruction as I, ValType};
+use wasm_encoder::{BlockType, Instruction as I, ValType};
 
 impl RuleBuilder<'_> {
     // Give the prover independent assertions for each representation.
@@ -174,6 +174,17 @@ impl RuleBuilder<'_> {
         Some(())
     }
 
+    /// Call the policy predicate and assume it violates the guard condition.
+    fn assume_violation(&mut self, policy: &PolicyGuarantee, predicate: u32) {
+        let result = self.local(ValType::I64);
+        self.seq(&[I::Call(predicate), I::LocalSet(result)]);
+        // For `when !paused()`, guard rejects when `paused() == true` (1).
+        // For `when allowed()`, guard rejects when `allowed() == false` (0).
+        let violating = i64::from(policy.negated);
+        self.seq(&[I::LocalGet(result), I::I64Const(violating), I::I64Eq]);
+        self.assume_i32();
+    }
+
     fn invariant_inputs(
         &mut self,
         inv: &Invariant,
@@ -220,9 +231,10 @@ impl BundleContext<'_> {
     /// A failed representation check must never count as a witness.
     pub(super) fn build_scenario(
         &mut self,
+        name: &str,
         rule: &Scenario,
         witness: bool,
-    ) -> Result<(Vec<ValType>, Function, bool), String> {
+    ) -> Result<BuiltRule, String> {
         let indices = self.fn_index;
         let mut rb = self.builder();
         let satisfy = rb.imp.satisfy_fn.ok_or("missing satisfy import")?;
@@ -406,15 +418,21 @@ impl BundleContext<'_> {
                 rb.assert_i32();
             }
         }
-        let mem = rb.needs_memory;
-        let (params, body) = rb.finish();
-        Ok((params, body, mem))
+        let prefix = if witness { "witness" } else { "rule" };
+        Ok(rb.build(Rule {
+            name: format!("__certora_{prefix}_{}", sanitize_id(name)),
+            kind: if witness {
+                RuleKind::Reachability
+            } else {
+                RuleKind::Method
+            },
+            method: "*".into(),
+            claims: vec![ClaimId::scenario(rule.statement(name))],
+            expect_violation: false,
+        }))
     }
 
-    pub(super) fn build_policy_rule(
-        &mut self,
-        policy: &PolicyGuarantee,
-    ) -> Option<(Rule, Vec<ValType>, Function, bool)> {
+    pub(super) fn build_policy_rule(&mut self, policy: &PolicyGuarantee) -> Option<BuiltRule> {
         let target = self
             .contract
             .functions
@@ -432,14 +450,7 @@ impl BundleContext<'_> {
         for ((name, ty), raw) in target.params.iter().zip(raw_params) {
             call_args.push(rb.bind_param(name, ty, raw)?);
         }
-        // Call the policy predicate and assume it violates the guard condition.
-        let pred_res = rb.local(ValType::I64);
-        rb.seq(&[I::Call(pred_idx), I::LocalSet(pred_res)]);
-        // For `when !paused()`, guard rejects when `paused() == true` (1).
-        // For `when allowed()`, guard rejects when `allowed() == false` (0).
-        let violating = if policy.negated { 1 } else { 0 };
-        rb.seq(&[I::LocalGet(pred_res), I::I64Const(violating), I::I64Eq]);
-        rb.assume_i32();
+        rb.assume_violation(policy, pred_idx);
 
         // Call the guarded function; if the policy holds, execution must trap/fail
         // and never reach `assert(0)`.
@@ -458,9 +469,7 @@ impl BundleContext<'_> {
         rb.seq(&[I::Call(target_idx), I::Drop, I::I32Const(0)]);
         rb.assert_i32();
 
-        let mem = rb.needs_memory;
-        let (params, func) = rb.finish();
-        let rule = Rule {
+        Some(rb.build(Rule {
             name: format!(
                 "__certora_policy_{}_{}",
                 policy.index,
@@ -470,31 +479,21 @@ impl BundleContext<'_> {
             method: "*".into(),
             claims: vec![policy.formal_id()],
             expect_violation: false,
-        };
-        Some((rule, params, func, mem))
+        }))
     }
 
     /// Reachability witness (`expect_violation: true`) proving the violating
     /// precondition of a module policy guard is satisfiable (non-vacuous).
-    pub(super) fn build_policy_sat_rule(
-        &mut self,
-        policy: &PolicyGuarantee,
-    ) -> Option<(Rule, Vec<ValType>, Function, bool)> {
+    pub(super) fn build_policy_sat_rule(&mut self, policy: &PolicyGuarantee) -> Option<BuiltRule> {
         let pred_idx = *self.fn_index.get(&policy.predicate)?;
         let mut rb = self.builder();
-        let pred_res = rb.local(ValType::I64);
-        rb.seq(&[I::Call(pred_idx), I::LocalSet(pred_res)]);
-        let violating = if policy.negated { 1 } else { 0 };
-        rb.seq(&[I::LocalGet(pred_res), I::I64Const(violating), I::I64Eq]);
-        rb.assume_i32();
+        rb.assume_violation(policy, pred_idx);
         rb.emit(I::I32Const(0));
         rb.assert_i32();
 
-        let mem = rb.needs_memory;
-        let (params, func) = rb.finish();
         let sign = if policy.negated { "!" } else { "" };
         let suffix = if policy.negated { "neg" } else { "pos" };
-        let rule = Rule {
+        Some(rb.build(Rule {
             name: format!(
                 "__certora_policy_sat_{}_{suffix}",
                 sanitize_id(&policy.predicate)
@@ -506,8 +505,7 @@ impl BundleContext<'_> {
                 sign, policy.display_pred
             ))],
             expect_violation: true,
-        };
-        Some((rule, params, func, mem))
+        }))
     }
 
     pub(super) fn build_method_rule(
@@ -516,7 +514,7 @@ impl BundleContext<'_> {
         method: &MethodGuarantees,
         claims: &[&Claim],
         reachability: bool,
-    ) -> Option<(Rule, Vec<ValType>, Function, bool)> {
+    ) -> Option<BuiltRule> {
         let target_idx = *self.fn_index.get(method_name)?;
         let mut rb = self.builder();
 
@@ -575,6 +573,7 @@ impl BundleContext<'_> {
         }
 
         // 4. Snapshot all `unchanged` / `unchanged_except` slots before the call.
+        let mut old_unchanged = vec![];
         for (field, except, probe_opt) in unchanged_probes {
             let key_locals = if let Some(probe) = probe_opt {
                 rb.has_tag(probe, Tag::AddressObject);
@@ -595,7 +594,7 @@ impl BundleContext<'_> {
                 vec![]
             };
             let (old_has, old_val) = rb.emit_read_storage(&field, &key_locals, None, false)?;
-            rb.old_unchanged.push((field, probe_opt, old_has, old_val));
+            old_unchanged.push((field, probe_opt, old_has, old_val));
         }
 
         // 5. Call the contract entry point.
@@ -703,8 +702,7 @@ impl BundleContext<'_> {
 
             // 7. Assert every captured `unchanged` slot still matches pre-state
             // in one combined assertion per claim: `(old_has == new_has) && (!old_has || old_val == new_val)`.
-            let probes = std::mem::take(&mut rb.old_unchanged);
-            for (field, probe_opt, old_has, old_val) in probes {
+            for (field, probe_opt, old_has, old_val) in old_unchanged {
                 let key_locals = probe_opt.into_iter().collect::<Vec<_>>();
                 let (new_has, new_val) = rb.emit_read_storage(&field, &key_locals, None, false)?;
                 rb.seq(&[
@@ -723,14 +721,12 @@ impl BundleContext<'_> {
             }
         }
 
-        let mem = rb.needs_memory;
-        let (params, func) = rb.finish();
         let prefix = if reachability {
             "__certora_reach"
         } else {
             "__certora_method"
         };
-        let rule = Rule {
+        Some(rb.build(Rule {
             name: format!("{prefix}_{}", sanitize_id(method_name)),
             kind: if reachability {
                 RuleKind::Reachability
@@ -740,8 +736,7 @@ impl BundleContext<'_> {
             method: method_name.into(),
             claims: claims.iter().map(|cl| cl.id(method_name)).collect(),
             expect_violation: reachability,
-        };
-        Some((rule, params, func, mem))
+        }))
     }
 
     /// Base/initialization rule for an invariant: starts from empty contract storage
@@ -754,7 +749,7 @@ impl BundleContext<'_> {
         inv: &Invariant,
         ctor: Option<&MethodGuarantees>,
         reachability: bool,
-    ) -> Option<(Rule, Vec<ValType>, Function, bool)> {
+    ) -> Option<BuiltRule> {
         let fn_index = self.fn_index;
         let mut rb = self.builder();
         let call_args = rb.invariant_inputs(inv, ctor)?;
@@ -783,14 +778,12 @@ impl BundleContext<'_> {
             rb.assert_invariant(&inv.term, inv.origin)?;
         }
 
-        let mem = rb.needs_memory;
-        let (params, func) = rb.finish();
         let name = if reachability {
             format!("__certora_inv_{inv_idx}_init_reach")
         } else {
             format!("__certora_inv_{inv_idx}_init")
         };
-        let rule = Rule {
+        Some(rb.build(Rule {
             name,
             kind: if reachability {
                 RuleKind::Reachability
@@ -804,8 +797,7 @@ impl BundleContext<'_> {
             },
             claims: vec![inv.id()],
             expect_violation: reachability,
-        };
-        Some((rule, params, func, mem))
+        }))
     }
 
     /// Pre-state satisfiability witness (`expect_violation: true`) proving an
@@ -814,7 +806,7 @@ impl BundleContext<'_> {
         &mut self,
         inv_idx: usize,
         inv: &Invariant,
-    ) -> Option<(Rule, Vec<ValType>, Function, bool)> {
+    ) -> Option<BuiltRule> {
         let mut rb = self.builder();
         rb.invariant_inputs(inv, None)?;
         rb.invariant(&inv.term, ReadMode::InvariantPre)?;
@@ -822,16 +814,13 @@ impl BundleContext<'_> {
         rb.emit(I::I32Const(0));
         rb.assert_i32();
 
-        let mem = rb.needs_memory;
-        let (params, func) = rb.finish();
-        let rule = Rule {
+        Some(rb.build(Rule {
             name: format!("__certora_inv_{inv_idx}_sat"),
             kind: RuleKind::Reachability,
             method: "*".into(),
             claims: vec![inv.id()],
             expect_violation: true,
-        };
-        Some((rule, params, func, mem))
+        }))
     }
 
     pub(super) fn build_invariant_rule(
@@ -840,7 +829,7 @@ impl BundleContext<'_> {
         inv: &Invariant,
         method_name: &str,
         method: &MethodGuarantees,
-    ) -> Option<(Rule, Vec<ValType>, Function, bool)> {
+    ) -> Option<BuiltRule> {
         let target_idx = *self.fn_index.get(method_name)?;
         let mut rb = self.builder();
 
@@ -858,15 +847,12 @@ impl BundleContext<'_> {
 
         rb.assert_invariant(&inv.term, inv.origin)?;
 
-        let mem = rb.needs_memory;
-        let (params, func) = rb.finish();
-        let rule = Rule {
+        Some(rb.build(Rule {
             name: format!("__certora_inv_{inv_idx}_step_{}", sanitize_id(method_name)),
             kind: RuleKind::Invariant,
             method: method_name.into(),
             claims: vec![inv.id()],
             expect_violation: false,
-        };
-        Some((rule, params, func, mem))
+        }))
     }
 }
