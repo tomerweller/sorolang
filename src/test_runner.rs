@@ -195,13 +195,25 @@ fn matches_type(c: &crate::ir::Contract, v: &ScVal, ty: &Type) -> bool {
         ) => true,
 
         (Type::Named(name), ScVal::Map(Some(items))) => c.records.get(name).is_some_and(|fields| {
-            fields.len() == items.len()
-                && fields.iter().all(|(name, t)| {
-                    items.iter().any(|e| {
-                        matches!(&e.key, ScVal::Symbol(s) if s.to_utf8_string_lossy()==*name)
-                            && matches_type(c, &e.val, t)
+            if c.exact_record(name) {
+                fields.len() == items.len()
+                    && fields.iter().all(|(name, t)| {
+                        items.iter().any(|e| {
+                            matches!(&e.key, ScVal::Symbol(s) if s.0.as_slice()==name.as_bytes())
+                                && matches_type(c, &e.val, t)
+                        })
                     })
-                })
+            } else {
+                items.iter().all(|e| matches!(&e.key, ScVal::Symbol(_)))
+                    && fields.iter().all(|(name, t)| {
+                        match items.iter().find(|e| {
+                            matches!(&e.key, ScVal::Symbol(s) if s.0.as_slice()==name.as_bytes())
+                        }) {
+                            Some(e) => matches_type(c, &e.val, t),
+                            None => matches_type(c, &ScVal::Void, t),
+                        }
+                    })
+            }
         }),
         (Type::Named(name), ScVal::U32(n)) => {
             matches!(c.schemas.get(name), Some(syntax::Schema::Numeric(cases)) if cases.iter().any(|(_,code)| code==n))

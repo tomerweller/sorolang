@@ -1732,6 +1732,35 @@ fn call_results_use_the_executed_implementation_for_record_fields() {
 }
 
 #[test]
+fn sparse_record_bindings_preserve_declared_fields_and_optional_absence() {
+    let source = "contract Sparse {
+        struct Row { length: u32, tag: u32? }
+        event Seen('seen') single { r: Row }
+        pub fn log(who: Address, r: Row) { auth who; emit Seen(r) }
+        pub fn measure(r: Row) -> u32 { return r.length }
+    }
+    test \"sparse observations\" {
+        mock auth
+        log(address(1), ['length': 42, 'extra': 7])
+        assert events[0][2].length == 42
+        assert auths[0][1][2][1].length == 42
+        assert measure(['length': 42]) == 42
+    }";
+    assert_eq!(soro::run_tests(source).unwrap(), 1);
+
+    let exact = "contract Exact {
+        struct Row { length: u32, tag: u32? }
+        pub fn same(a: Row, b: Row) -> bool { return a == b }
+    }
+    test \"exact arguments\" {
+        let row: Row = ['length': 1]
+        assert same(row, row)
+    }";
+    let error = soro::run_tests(exact).unwrap_err();
+    assert!(error.contains("expected Row"), "{error}");
+}
+
+#[test]
 fn guarded_storage_observations_only_evaluate_live_keys() {
     let src = "contract Example {
         persistent n[id: u32]: u32 key ['n', id]

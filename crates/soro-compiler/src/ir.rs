@@ -91,6 +91,7 @@ pub struct Contract {
     pub enums: Map<String, Vec<String>>,
     pub schemas: Map<String, Schema>,
     pub errors: Errors,
+    exact_records: Set<String>,
 }
 impl Contract {
     // Move the declarations first so every body sees all the signatures,
@@ -136,6 +137,7 @@ impl Contract {
                 enums: c.enums,
                 schemas: c.schemas,
                 errors: c.errors,
+                exact_records: Set::new(),
             },
             bodies,
         )
@@ -782,6 +784,7 @@ pub fn check(mut source: syntax::Contract) -> Result<Typed> {
         );
     }
     effects.retain(|name, _| reachable.contains(name));
+    c.exact_records = c.compute_exact_records();
     Ok(Typed {
         spec: crate::spec::check(&c)?,
         contract: c,
