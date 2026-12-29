@@ -123,24 +123,27 @@ jobs:
           key: cargo-test-${{ runner.environment }}-${{ runner.os }}-${{ steps.rustc.outputs.key }}-${{ hashFiles('Cargo.lock') }}
       - name: Run Certora suite
         id: check
+        # Leave time to publish diagnostics even if several JVMs time out.
+        timeout-minutes: ${{ matrix.suite == 'controls' && 50 || matrix.suite == 'other' && 18 || 30 }}
         run: |
           export PATH="$PWD/certora-tools/bin:$PATH"
           export SORO_CERTORA_JAR="$PWD/certora-tools/certora-prover-8.22.0-soro.3.jar"
-          cargo build --locked
+          export SORO_CERTORA_WALL_SECS=300 SORO_KEEP_CERTORA=1
+          export TMPDIR="$PWD/target/proof-${{ matrix.suite }}"
+          mkdir -p "$TMPDIR"
+          cli=$(PYTHONPATH=conformance python3 -c 'from upstream import soro_cli; print(soro_cli())')
           if [[ '${{ matrix.suite }}' == pausable || '${{ matrix.suite }}' == mutations ]]; then
             export JAVA_TOOL_OPTIONS=-XX:ActiveProcessorCount=4
             # TokenMutations enables the same search for its own subprocess.
             if [[ '${{ matrix.suite }}' == pausable ]]; then
               export JAVA_TOOL_OPTIONS="$JAVA_TOOL_OPTIONS -Dcvt.soroban.smallWitness=true"
             fi
-            export SORO_CERTORA_WALL_SECS=1500 SORO_KEEP_CERTORA=1
-            export TMPDIR="$PWD/target/token-${{ matrix.suite }}"
-            mkdir -p "$TMPDIR"
+            export SORO_CERTORA_WALL_SECS=1500
             java -version
             z3 -version
             cvc5 --version
             echo "Certora 8.22.0-soro.3 P30: -Dcvt.soroban.wholeQuery=true -Dcvt.soroban.scalarDefs=true -smt_useBV -multiAssertCheck -loopIter 4 -t 150 -lowTimeout 150 -smt_BVSolvers z3:def -smt_overrideSolvers true; JVM wall ${SORO_CERTORA_WALL_SECS}s; $JAVA_TOOL_OPTIONS"
-            sha256sum target/debug/soro tests/verify_ci.py
+            sha256sum "$cli" tests/verify_ci.py
           elif [[ '${{ matrix.suite }}' == controls ]]; then
             read -r digest jar < tests/certora/linked.sha256
             [[ "$jar" =~ ^soroban-linked-[0-9]+\.jar$ ]]
@@ -157,17 +160,22 @@ jobs:
           fi
           python3 tests/proof_ci.py ${{ matrix.suite }}
       - uses: &upload actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: failure() && (matrix.suite == 'pausable' || matrix.suite == 'mutations')
+        if: failure()
         with:
-          name: token-${{ matrix.suite }}-failure
+          name: proof-${{ matrix.suite }}-failure
           path: |
-            target/token-mutant-*/stderr.log
-            target/token-*/soro-certora-prove-*/prover.log
-            target/token-*/soro-certora-prove-*/check.wasm
-            target/token-*/soro-certora-prove-*/*/Reports/output.json
+            target/**/stderr.log
+            target/**/soro-certora-prove-*/prover.log
+            target/**/soro-certora-prove-*/check.wasm
+            target/**/soro-certora-prove-*/*/Reports/output.json
+            target/proof-controls/*/target/verification/*/report.json
+            target/proof-controls/tallies-control-*/*.soro
+            target/token-mutant-*/*.soro
+            target/token-mutant-*/*.wasm
+          retention-days: 7
           overwrite: true
       - uses: *upload
-        if: matrix.suite == 'controls'
+        if: matrix.suite == 'controls' && (success() || (failure() && hashFiles('target/linked-swap.json') != ''))
         with:
           name: linked-swap
           path: target/linked-swap.json
@@ -180,9 +188,9 @@ jobs:
         with:
           name: token-${{ matrix.suite }}-profile
           path: |
-            target/token-*/soro-certora-prove-*/prover.log
-            target/token-*/soro-certora-prove-*/*/Reports/statsdata.json
-            target/token-*/soro-certora-prove-*/*/Reports/output.json
+            target/**/soro-certora-prove-*/prover.log
+            target/**/soro-certora-prove-*/*/Reports/statsdata.json
+            target/**/soro-certora-prove-*/*/Reports/output.json
           retention-days: 7
           overwrite: true
       - uses: *upload
@@ -248,6 +256,7 @@ jobs:
       - &wasm-rust
         run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target wasm32v1-none
       - name: Install pinned Stellar and WASM tools
+        id: tools
         uses: ./.github/actions/install-stellar-tools
       - &restore-stellar
         uses: *restore
@@ -293,13 +302,31 @@ jobs:
             target/reference/matched/reflector_*
             target/reference/matched/governor_*
           key: ref-protocols-${{ env.RUSTUP_TOOLCHAIN }}-${{ hashFiles('.github/actions/install-stellar-tools/action.yml', 'conformance/upstream.py', 'conformance/scratch.py', 'conformance/pins.json', 'conformance/protocols.py', 'conformance/paired_artifacts.py', 'conformance/protocol-tests.txt', 'conformance/sdk20-markers.txt', 'conformance/*sdk30*', 'conformance/adapters/**') }}
-      - run: python3 conformance/build.py
-      - run: python3 conformance/blend.py
-      - run: python3 conformance/amm.py
-      - run: python3 conformance/protocols.py
-      - run: python3 correctness/generate.py
-        id: references
+      # A failed build must not hide independent comparisons or authorize
+      # a comparison against a stale cache (conformance/PARITY.md).
+      - id: stellar
+        if: &tools-ready ${{ !cancelled() && steps.tools.outcome == 'success' }}
+        run: python3 conformance/build.py
+      - id: blend
+        if: *tools-ready
+        run: python3 conformance/blend.py
+      - id: soroswap
+        if: *tools-ready
+        run: python3 conformance/amm.py soroswap
+      - id: aquarius
+        if: *tools-ready
+        run: python3 conformance/amm.py aquarius
+      - id: reflector
+        if: *tools-ready
+        run: python3 conformance/protocols.py reflector
+      - id: governor
+        if: *tools-ready
+        run: python3 conformance/protocols.py governor
+      - id: generated
+        if: *tools-ready
+        run: python3 correctness/generate.py
       - id: report
+        if: ${{ !cancelled() && steps.stellar.outcome == 'success' }}
         run: python3 conformance/report.py
       - uses: *upload
         if: ${{ !cancelled() && steps.report.outputs.stellar != '' }}
@@ -307,18 +334,24 @@ jobs:
           name: stellar-benchmark
           path: ${{ steps.report.outputs.stellar }}
           if-no-files-found: error
-      # Once the references exist, one comparison failure must not hide
-      # failures in independent scenarios (conformance/PARITY.md).
       - run: python3 correctness/report.py
         id: correctness
-        if: &references-ready ${{ !cancelled() && steps.references.outcome == 'success' }}
+        if: *tools-ready
         env:
           SORO_TRADE_EVIDENCE: target/soroswap-trades.jsonl
+          SORO_BUILDS: &built >-
+            ${{ steps.stellar.outcome == 'success' && 'stellar' || '' }}
+            ${{ steps.blend.outcome == 'success' && 'blend' || '' }}
+            ${{ steps.soroswap.outcome == 'success' && 'soroswap' || '' }}
+            ${{ steps.aquarius.outcome == 'success' && 'aquarius' || '' }}
+            ${{ steps.reflector.outcome == 'success' && 'reflector' || '' }}
+            ${{ steps.governor.outcome == 'success' && 'governor' || '' }}
+            ${{ steps.generated.outcome == 'success' && 'generated' || '' }}
       - name: Check conformance builders and evidence readers
-        if: *references-ready
+        if: *tools-ready
         run: python3 -m unittest discover -s conformance
       - name: Compare all three pinned Soroswap inventories
-        if: *references-ready
+        if: ${{ !cancelled() && steps.soroswap.outcome == 'success' }}
         shell: bash
         env:
           SORO_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
@@ -339,7 +372,7 @@ jobs:
             conformance/soroswap-sdk30.txt
             conformance/soroswap-limits.json
       - name: Compare pinned Aquarius deployments, calls and linker probes
-        if: *references-ready
+        if: ${{ !cancelled() && steps.aquarius.outcome == 'success' }}
         run: |
           cargo test --locked --release -p soro-conformance --lib amm_invocations -- --exact --ignored --nocapture
           python3 conformance/paired.py aquarius target/aquarius.jsonl
@@ -352,7 +385,7 @@ jobs:
           name: aquarius-costs
           path: target/aquarius.jsonl
       - name: Check Reflector specs, behavior and every resource field
-        if: *references-ready
+        if: ${{ !cancelled() && steps.reflector.outcome == 'success' }}
         env:
           SORO_METER_CASE: reflector
           SORO_METER_EVIDENCE: target/reflector-costs.jsonl
@@ -369,7 +402,7 @@ jobs:
             target/reference/matched/reflector_*/*.revision
             conformance/reflector-sdk30.txt
       - name: Check Governor interfaces, effects and per-call costs
-        if: *references-ready
+        if: ${{ !cancelled() && steps.governor.outcome == 'success' }}
         shell: bash
         env:
           SORO_METER_CASE: governor_
@@ -389,10 +422,12 @@ jobs:
         if: ${{ !cancelled() && steps.report.outcome == 'success' }}
         run: python3 conformance/check_snapshots.py stellar
       - name: Check Stellar benchmarks, Blend releases and generated interfaces
-        if: *references-ready
+        if: *tools-ready
+        env:
+          SORO_BUILDS: *built
         run: python3 conformance/suites.py differential
       - name: Compare UltraKeccak with the pinned Nethermind release
-        if: *references-ready
+        if: *tools-ready
         id: ultrahonk
         shell: bash
         run: |
@@ -524,6 +559,7 @@ jobs:
       - *checkout
       - *wasm-rust
       - name: Install pinned Stellar and WASM tools
+        id: tools
         uses: ./.github/actions/install-stellar-tools
       - uses: *restore
         id: matched-cache
@@ -538,28 +574,54 @@ jobs:
         run: |
           set -o pipefail
           mkdir -p target
-          python3 conformance/replay.py --run "$GITHUB_RUN_ID" ${{ matrix.suite }} | tee target/replay-${{ matrix.suite }}.log
+          python3 conformance/replay.py --run "$GITHUB_RUN_ID" ${{ matrix.suite }} 2>&1 | tee target/replay-${{ matrix.suite }}.log
       - name: Build the pinned Votes package interface
-        if: &oz-replayed ${{ !cancelled() && matrix.suite == 'oz' && steps.replay.outcome == 'success' }}
+        id: votes
+        if: ${{ !cancelled() && matrix.suite == 'oz' && steps.tools.outcome == 'success' }}
         run: python3 conformance/votes.py
-      # A later registry failure must not discard a completed replay.
+      - name: Check governor account and supply checkpoint histories
+        if: ${{ !cancelled() && matrix.suite == 'oz' && steps.replay.outputs.references == 'true' }}
+        id: checkpoints
+        run: python3 conformance/oz_checkpoints.py
       - uses: *upload
-        if: ${{ !cancelled() && steps.replay.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.checkpoints.outputs.checkpoints != '' }}
+        with:
+          name: oz-checkpoints
+          path: ${{ steps.checkpoints.outputs.checkpoints }}
+          if-no-files-found: error
+      # Retain verified references for independent checks. Only a complete
+      # replay produces the size journal required by the combined report.
+      - uses: *upload
+        if: ${{ !cancelled() && steps.replay.outputs.references == 'true' }}
         with:
           name: replay-${{ matrix.suite }}
           path: |
             target/replay-${{ matrix.suite }}.log
             target/replay/${{ github.run_id }}/${{ matrix.suite }}/sizes.jsonl
             target/reference/matched
+            ${{ steps.votes.outcome != 'success' && '!target/reference/matched/packages/governance/votes/**' || '' }}
           retention-days: 1
           if-no-files-found: error
-      - name: Check confidential registry provenance, stock outcomes and integration costs
-        if: *oz-replayed
-        run: |
-          python3 conformance/oz_selector_checks.py
-          python3 conformance/oz_gate.py
       - uses: *upload
-        if: &registry-evidence matrix.suite == 'oz' && (success() || (failure() && hashFiles('target/oz-runs/*/*/seal.json') != ''))
+        if: ${{ failure() && steps.replay.outputs.references != 'true' && steps.replay.outcome == 'failure' }}
+        with:
+          name: failed-replay-${{ matrix.suite }}
+          path: target/replay-${{ matrix.suite }}.log
+          if-no-files-found: error
+      - name: Check confidential registry selector
+        if: ${{ !cancelled() && steps.replay.outputs.selector == 'true' }}
+        run: python3 conformance/oz_selector_checks.py
+      - name: Check confidential registry provenance, stock outcomes and integration costs
+        if: ${{ !cancelled() && steps.replay.outputs.registry == 'true' }}
+        run: python3 conformance/oz_gate.py
+      - uses: *upload
+        if: failure() && matrix.suite == 'oz' && hashFiles('target/oz-runs/*/*.log') != ''
+        with:
+          name: oz-registry-logs
+          path: target/oz-runs/*/*.log
+          if-no-files-found: error
+      - uses: *upload
+        if: matrix.suite == 'oz' && (success() || (failure() && hashFiles('target/oz-runs/*/costs.jsonl', 'target/oz-runs/*/*/seal.json') != ''))
         with:
           name: oz-registry-costs
           path: |
@@ -569,8 +631,8 @@ jobs:
             target/oz-runs/*/sdk30-findings.json
             target/oz-runs/*/*/sdk30.sha256
           if-no-files-found: error
-      - name: Compress sealed registry journals together
-        if: *registry-evidence
+      - name: Compress registry journals together
+        if: matrix.suite == 'oz' && (success() || (failure() && hashFiles('target/oz-runs/*/*/calls.jsonl') != ''))
         working-directory: target/oz-runs
         run: tar -I 'zstd -5 -T2' -cf ../oz-registry-journals.tar.zst -- */*/*
       - uses: *upload
@@ -601,7 +663,8 @@ jobs:
       - *start-clock
       - *checkout
       - *wasm-rust
-      - uses: ./.github/actions/install-stellar-tools
+      - id: tools
+        uses: ./.github/actions/install-stellar-tools
       - *restore-stellar
       - uses: *restore
         id: cargo-cache
@@ -617,11 +680,14 @@ jobs:
       # status.py collects Blend and native results independently and
       # requires both replays before publishing the combined report.
       - name: Build Blend references
-        if: &bench-ready ${{ !cancelled() && steps.cargo-cache.outcome == 'success' }}
+        id: blend
+        if: *tools-ready
         run: python3 conformance/blend.py
       - name: Check matched sizes, source lines, deployments and metered calls
         id: measurements
-        if: *bench-ready
+        if: *tools-ready
+        env:
+          SORO_BUILDS: ${{ steps.blend.outcome == 'success' && 'blend' || '' }}
         run: python3 conformance/status.py --run "$GITHUB_RUN_ID"
       - uses: *upload
         if: ${{ !cancelled() && steps.measurements.outputs.blend != '' }}
@@ -636,7 +702,7 @@ jobs:
           path: ${{ steps.measurements.outputs.native }}
           if-no-files-found: error
       - name: Check Stellar and OpenZeppelin interfaces including dependencies
-        if: *references-ready
+        if: &references-ready ${{ !cancelled() && steps.references.outcome == 'success' }}
         run: python3 conformance/suites.py matched
       - name: Compare production dependency graphs and swap deployments
         if: *references-ready

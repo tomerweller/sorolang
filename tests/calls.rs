@@ -204,7 +204,11 @@ fn recoverable_call_outcomes() {
                 h.vec_new_from_slice(&[child.into()]).unwrap(),
             )
             .unwrap();
-        assert_eq!(u32::try_from_val(&h, &result).unwrap(), code as u32);
+        assert_eq!(
+            u32::try_from_val(&h, &result).unwrap(),
+            code as u32,
+            "wrong recoverable call outcome {code}: {body}"
+        );
         // A bad receipt is decoded after the child has already committed.
         let stored = h
             .call(

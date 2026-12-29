@@ -745,7 +745,15 @@ routers on separate deployments, comparing results, authorization, contract
 events and ledger entries including instance and code expiry. For known
 dependency binaries, the trade tests pair executable hashes and stored
 deployment hashes by contract, excluding the code bytes and derived cost inputs.
-The Aquarius multi-pool trade uses relaxed host resource limits on both sides.
+The trade and permission tests pin the ordered ledger numbers, timestamps, targets, methods,
+arguments and outcomes from the original Rust scenarios at `91738993`.
+They compare all 16 resource and fee counters for each call: 32 calls per
+Aquarius trade run, 40 per Soroswap trade run and 324 across the eight
+Aquarius permission scenarios, including deployments. A cost regression fails
+the test after all inventories run and the Soroswap child journal is written.
+The Aquarius multi-pool trade uses the stock transaction limits. Recording the two-pool authorization
+tree needs a larger diagnostic budget on both hosts (800 million CPU units
+and 128 MiB). Exhausting that separate budget fails the test.
 The `amm_invocations` command runs adjacent tests against the reference
 profile. Deployed fixtures in these cases use the same Soro code on both
 hosts. Set `SORO_METER_CASE=aquarius_pool` to run one contract. To record
@@ -780,7 +788,7 @@ Use the same tools as above:
 
 ```sh
 python3 conformance/protocols.py
-cargo test --locked --test correctness protocol_interfaces -- --ignored
+cargo test --locked --test correctness -- --ignored --exact reflector_interfaces governor_interfaces
 cargo test --locked -p soro-conformance --lib protocol_invocations -- --ignored --nocapture
 python3 conformance/protocol_replay.py
 ```

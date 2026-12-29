@@ -21,7 +21,7 @@ python3 correctness/report.py
 cargo test --locked --test certora -- --ignored
 ```
 
-The report runs release-mode tests including the otherwise ignored large suites, then compiles the mutants. See `target/correctness.md` or the Actions job summary. Proof results appear separately in the `proofs` job. The [Stellar scenarios](../conformance/README.md#what-the-vectors-compare) have their own narrower observation sets.
+The report runs the full release test inventory, including the otherwise ignored large suites, then compiles the mutants. In CI each comparison requires its own successful reference build. The mutation runner checks each distinct baseline once. A failed build or baseline blocks its dependent checks while independent tests and mutations still run. Only a complete pass produces `target/correctness.md` and the Actions summary. The Soroswap round trip also writes the router trade journal when `SORO_TRADE_EVIDENCE` points to a new file. Proof results appear separately in the `proofs` job. The [Stellar scenarios](../conformance/README.md#what-the-vectors-compare) have their own narrower observation sets.
 
 The Python scripts in this directory resolve repository inputs and `target/` relative to their own location. To check just the generated programs after running `generate.py`, use `cargo test --locked --release --test correctness generated_programs -- --ignored --exact` from the repository root.
 

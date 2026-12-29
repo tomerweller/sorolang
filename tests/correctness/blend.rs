@@ -187,6 +187,7 @@ struct Builds {
     release: Vec<u8>,
     rust: Vec<u8>,
     soro: Vec<u8>,
+    overruns: Vec<String>,
 }
 
 impl Builds {
@@ -199,16 +200,18 @@ impl Builds {
             release,
             rust,
             soro,
+            overruns: vec![],
         }
     }
 
-    fn check_interfaces(&self) {
+    fn finish(self) {
         check_pair(&self.release, &self.soro);
         assert!(self.soro.len() <= self.rust.len());
         assert_eq!(api(&self.release).0, api(&self.rust).0, "SDK migration");
+        assert!(self.overruns.is_empty(), "{}", self.overruns.join("\n"));
     }
 
-    fn replay(&self, case: &str, expected: usize, run: impl Fn(Build) -> Vec<Step>) {
+    fn replay(&mut self, case: &str, expected: usize, run: impl Fn(Build) -> Vec<Step>) {
         use sha2::{Digest, Sha256};
         let release = run(Build {
             wasm: &self.release,
@@ -222,7 +225,7 @@ impl Builds {
             wasm: &self.soro,
             release: None,
         });
-        compare(case, expected, release, rust, soro);
+        compare(case, expected, release, rust, soro, &mut self.overruns);
     }
 }
 
@@ -239,51 +242,6 @@ struct PoolInitMeta {
     blnd_id: Address,
 }
 
-struct Step {
-    method: &'static str,
-    args: ScVal,
-    trace: Trace,
-    costs: [i64; 16],
-}
-
-fn measured_costs(e: &Env) -> [i64; 16] {
-    let costs = resources::costs(&e.cost_estimate().resources());
-    // Recording auth and metering can exhaust the observer independently
-    // of the contract. Never accept a partial trace or a default counter.
-    let budget = e.host().budget_cloned();
-    assert!(!budget.shadow_cpu_limit_exceeded().unwrap());
-    assert!(!budget.shadow_mem_limit_exceeded().unwrap());
-    costs
-}
-
-fn deployed(e: &Env, wasm: &[u8], id: &Address, before: usize) -> Step {
-    use sha2::{Digest, Sha256};
-    let hash = xdr::Hash(Sha256::digest(wasm).into());
-    let mut trace = capture(e, &hash, before, Ok(ScVal::Address(id.into())));
-    let costs = measured_costs(e);
-    // Only the executable in the root create authorization varies. Preserve
-    // the deployer, preimage, constructor arguments and all sub-invocations.
-    let mut creates = trace
-        .auth
-        .iter_mut()
-        .flatten()
-        .filter_map(|(_, invocation)| match &mut invocation.function {
-            xdr::SorobanAuthorizedFunction::CreateContractV2HostFn(create) => Some(create),
-            _ => None,
-        });
-    let create = creates.next().expect("missing deployment authorization");
-    assert!(creates.next().is_none());
-    assert_eq!(create.executable, xdr::ContractExecutable::Wasm(hash));
-    create.executable = xdr::ContractExecutable::Wasm([0; 32].into());
-    let args = ScVal::Vec(Some(create.constructor_args.clone().into()));
-    Step {
-        method: "__constructor",
-        args,
-        trace,
-        costs,
-    }
-}
-
 impl Build<'_> {
     fn invoke_step(
         &self,
@@ -292,36 +250,7 @@ impl Build<'_> {
         method: &'static str,
         args: soroban_sdk::Vec<Val>,
     ) -> Step {
-        let before = e.to_ledger_snapshot();
-        let input = ScVal::try_from_val(e, &args.to_val()).unwrap();
-        // The release is a third behavioral control, outside the two-implementation
-        // benchmark journal. Capture the same ledger, auth and event observations.
-        let trace = if let Some(hash) = &self.release {
-            let auth = e.to_snapshot().auth.0.len();
-            let result =
-                match e.try_invoke_contract::<Val, Error>(id, &Symbol::new(e, method), args) {
-                    Ok(Ok(v)) => Ok(ScVal::try_from_val(e, &v).unwrap()),
-                    Err(Ok(err)) => Err(err.try_into().unwrap()),
-                    _ => panic!("invalid release outcome"),
-                };
-            capture(e, hash, auth, result)
-        } else {
-            trace(e, id, method, args)
-        };
-        let costs = measured_costs(e);
-        if trace.result.is_err() {
-            assert_eq!(
-                before.ledger_entries,
-                e.to_ledger_snapshot().ledger_entries,
-                "{method} rollback"
-            );
-        }
-        Step {
-            method,
-            args: input,
-            trace,
-            costs,
-        }
+        Step::invoke(e, id, method, args, self.release.as_ref())
     }
 }
 
@@ -336,7 +265,7 @@ fn factory(build: Build, pool: &[u8]) -> Vec<Step> {
     };
     let before = e.to_snapshot().auth.0.len();
     let id = e.register(wasm, (meta,));
-    let mut log = vec![deployed(&e, wasm, &id, before)];
+    let mut log = vec![Step::deployed(&e, wasm, &id, before)];
     let admin = Address::generate(&e);
     let oracle = Address::generate(&e);
     let deploy = |rate: u32, positions: u32, min: i128, salt: u8| {
@@ -387,23 +316,25 @@ fn factory(build: Build, pool: &[u8]) -> Vec<Step> {
 fn factory_parity() {
     // Keep the original constructor input (including the pool hash) on all sides.
     let pool = reference("pool", true);
-    let builds = Builds::new("factory");
+    let mut builds = Builds::new("factory");
     builds.replay("factory", 13, |build| factory(build, &pool));
-    builds.check_interfaces();
+    builds.finish();
 }
-fn compare(case: &str, expected: usize, release: Vec<Step>, rust: Vec<Step>, soro: Vec<Step>) {
+fn compare(
+    case: &str,
+    expected: usize,
+    release: Vec<Step>,
+    rust: Vec<Step>,
+    soro: Vec<Step>,
+    overruns: &mut Vec<String>,
+) {
     assert_eq!([release.len(), rust.len(), soro.len()], [expected; 3]);
-    let mut overruns = vec![];
     for (i, (r, s)) in rust.iter().zip(&soro).enumerate() {
-        let label = format!("{case} #{i} {}", r.method);
+        let label = format!("{case} #{i} {}", r.input.method);
         let original = &release[i];
-        assert_eq!(
-            (original.method, &original.args),
-            (r.method, &r.args),
-            "{label} SDK migration"
-        );
+        assert_eq!(original.input, r.input, "{label} SDK migration");
         assert_eq!(original.trace, r.trace, "{label} SDK migration");
-        assert_eq!((r.method, &r.args), (s.method, &s.args), "{label}");
+        assert_eq!(r.input, s.input, "{label}");
         assert_eq!(r.trace, s.trace, "{label}");
         if std::env::var_os("SORO_BENCHMARK_EVIDENCE").is_some() {
             use sha2::{Digest, Sha256};
@@ -417,24 +348,14 @@ fn compare(case: &str, expected: usize, release: Vec<Step>, rust: Vec<Step>, sor
             benchmark::record(
                 "call",
                 serde_json::json!({
-                    "scenario":case, "ordinal":i, "method":s.method, "input":digest(&s.args),
+                    "scenario":case, "ordinal":i, "method":s.input.method, "input":digest(&s.input.args),
                     "outcome":outcome, "soro":s.costs, "sdk":r.costs,
                 }),
             );
         }
-        for costs in [s.costs, r.costs, original.costs] {
-            assert!(costs[0] > 0 && costs[1] > 0 && costs[12] > 0, "{label}");
-        }
-        for (role, costs) in [("SDK 30", r.costs), ("release", original.costs)] {
-            for (j, (a, b)) in s.costs.into_iter().zip(costs).enumerate() {
-                assert!(a >= 0 && b >= 0);
-                if a > b {
-                    overruns.push(format!("{label} cost[{j}]: {a} > {b} ({role})"));
-                }
-            }
-        }
+        s.compare_costs(r, &label, "SDK 30", overruns);
+        s.compare_costs(original, &label, "release", overruns);
     }
-    assert!(overruns.is_empty(), "{}", overruns.join("\n"));
 }
 #[contracttype]
 #[derive(Clone)]
@@ -606,7 +527,7 @@ fn pool(build: Build, test_caps: bool) -> Vec<Step> {
             &blnd,
         ),
     );
-    let mut log = vec![deployed(&e, wasm, &id, before)];
+    let mut log = vec![Step::deployed(&e, wasm, &id, before)];
     let mut call = |name, args, err: Option<u32>| {
         let t = build.invoke_step(&e, &id, name, args);
         assert_eq!(
@@ -952,7 +873,7 @@ fn rewards(build: Build) -> Vec<Step> {
             soroban_sdk::Vec::<(Address, i128)>::new(&e),
         ),
     );
-    let mut log = vec![deployed(&e, wasm, &id, before)];
+    let mut log = vec![Step::deployed(&e, wasm, &id, before)];
     let mut call = |name, args, err: Option<u32>| {
         let t = build.invoke_step(&e, &id, name, args);
         assert_eq!(
@@ -1034,7 +955,7 @@ fn backstop(build: Build) -> Vec<Step> {
             (&token, &emitter, &blnd, &usdc, &factory, list)
         )
     );
-    let mut log = vec![deployed(&e, wasm, &id, before)];
+    let mut log = vec![Step::deployed(&e, wasm, &id, before)];
     let child: Address = e.invoke_contract(
         &factory,
         &Symbol::new(&e, "deploy"),
@@ -1085,16 +1006,16 @@ fn backstop(build: Build) -> Vec<Step> {
 #[test]
 #[ignore = "requires python3 conformance/blend.py"]
 fn pool_setup() {
-    let builds = Builds::new("pool");
+    let mut builds = Builds::new("pool");
     builds.replay("pool", 107, |build| pool(build, false));
     builds.replay("pool_caps", 46, |build| pool(build, true));
-    builds.check_interfaces();
+    builds.finish();
 }
 #[test]
 #[ignore = "requires python3 conformance/blend.py"]
 fn backstop_lifecycle() {
-    let builds = Builds::new("backstop");
+    let mut builds = Builds::new("backstop");
     builds.replay("backstop", 20, backstop);
     builds.replay("rewards", 22, rewards);
-    builds.check_interfaces();
+    builds.finish();
 }

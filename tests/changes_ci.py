@@ -12,7 +12,8 @@ LOCKED_DIRS = {PurePosixPath(source).parent for source in EXPECTED_COVERAGE}
 def shared_input(path):
     return (path in {"Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "build.rs",
                      ".github/workflows/ci.yml", "tests/changes_ci.py", "tests/test_changes_ci.py",
-                     "conformance/suites.py"}
+                     "conformance/suites.py", "conformance/upstream.py", "conformance/scratch.py",
+                     "conformance/pins.json"}
             or path.startswith((".github/actions/", ".cargo/", "src/", "stdlib/", "crates/")))
 
 
