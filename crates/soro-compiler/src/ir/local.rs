@@ -20,10 +20,8 @@ fn expression(c: &Contract, e: &Expr, allowed: bool) -> Result<()> {
             | Kind::Branch
             | Kind::Local(_)
             | Kind::Fail(_)
-            | Kind::Builtin(
-                Op::Bind(_) | Op::Fold | Op::Repeat | Op::RepeatWhile | Op::BufferedRange
-            )
-    );
+            | Kind::Builtin(Op::Bind(_))
+    ) || matches!(e.kind, Kind::Builtin(op) if op.is_loop());
     if contains(c, &e.ty) && (!allowed || !local || !producer) {
         return Err((e.at, "local record cannot cross a host boundary".into()));
     }
@@ -35,8 +33,8 @@ fn expression(c: &Contract, e: &Expr, allowed: bool) -> Result<()> {
             | Kind::Field(_)
             | Kind::Builtin(Op::Bind(_)) => true,
             Kind::Construct => local,
-            Kind::Match
-            | Kind::Builtin(Op::Fold | Op::Repeat | Op::RepeatWhile | Op::BufferedRange) => i > 0,
+            Kind::Match => i > 0,
+            Kind::Builtin(op) => op.is_loop() && i > 0,
             _ => false,
         };
         expression(c, a, internal)?;

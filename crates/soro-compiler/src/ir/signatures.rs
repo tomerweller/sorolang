@@ -17,6 +17,13 @@ macro_rules! operations {
             pub fn label(self) -> &'static str {
                 self.name().trim_start_matches(['@', '='])
             }
+            /// Whether it calls a step function repeatedly.
+            pub fn is_loop(self) -> bool {
+                matches!(
+                    self,
+                    Self::Fold | Self::Repeat | Self::RepeatWhile | Self::BufferedRange
+                )
+            }
             pub fn parse(name: &str) -> Option<Self> {
                 Some(match name {
                     $($name => Self::$variant,)*

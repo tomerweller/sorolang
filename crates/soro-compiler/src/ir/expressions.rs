@@ -28,17 +28,16 @@ pub(super) fn is_word(ty: &Type) -> bool {
 }
 
 macro_rules! operators {
-    ($ty:ident, $($variant:ident => $token:literal),*) => {
-        impl $ty {
-            pub fn token(self) -> &'static str {
-                match self { $(Self::$variant => $token,)* }
+    ($ty:ident: $($variant:ident),*) => {
+        impl From<$ty> for BinaryOp {
+            fn from(op: $ty) -> Self {
+                match op { $($ty::$variant => Self::$variant,)* }
             }
         }
     };
 }
-operators!(Arithmetic, Add => "+", Sub => "-", Mul => "*", Div => "/", Rem => "%");
-operators!(Comparison, Eq => "==", Ne => "!=", Lt => "<", Le => "<=", Gt => ">", Ge => ">=");
-operators!(Logic, Not => "!", And => "&&", Or => "||");
+operators!(Arithmetic: Add, Sub, Mul, Div, Rem);
+operators!(Comparison: Eq, Ne, Lt, Le, Gt, Ge);
 
 impl Checker<'_> {
     pub(super) fn projection(&mut self, args: &mut Vec<Expr>, at: usize) -> Result<(Kind, Type)> {
@@ -627,8 +626,8 @@ impl Checker<'_> {
                 self.effects.insert(Effect::Trap(Trap::Decode));
                 Type::Void
             }
-            Op::Fold | Op::Repeat | Op::RepeatWhile | Op::BufferedRange
-                if a.len() == if operation == Op::RepeatWhile { 4 } else { 3 } =>
+            _ if operation.is_loop()
+                && a.len() == if operation == Op::RepeatWhile { 4 } else { 3 } =>
             {
                 self.iteration(at, operation, a, args)?
             }

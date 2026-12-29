@@ -9,9 +9,8 @@ use crate::{
 #[derive(Default)]
 pub(super) struct Summary {
     pub(super) claims: Vec<Claim>,
-    // Comparisons executed by the contract, after local substitution. A
-    // mathematical comparison introduced by inference has no such operand type.
-    pub(super) comparisons: Vec<(Term, Type)>,
+    // Address orderings executed by the contract, after local substitution.
+    pub(super) address_orderings: Vec<Term>,
     auth_count: usize,
     // Index of the single Store claim, if any.
     write: Option<usize>,
@@ -161,35 +160,23 @@ impl Summary {
                     default,
                 }
             }
-            Kind::Checked(Arithmetic::Add | Arithmetic::Sub | Arithmetic::Mul)
-            | Kind::Compare(_) => {
-                let op = match e.kind {
-                    Kind::Checked(Arithmetic::Add) => BinaryOp::Add,
-                    Kind::Checked(Arithmetic::Sub) => BinaryOp::Sub,
-                    Kind::Checked(Arithmetic::Mul) => BinaryOp::Mul,
-                    Kind::Compare(Comparison::Eq) => BinaryOp::Eq,
-                    Kind::Compare(Comparison::Ne) => BinaryOp::Ne,
-                    Kind::Compare(Comparison::Lt) => BinaryOp::Lt,
-                    Kind::Compare(Comparison::Le) => BinaryOp::Le,
-                    Kind::Compare(Comparison::Gt) => BinaryOp::Gt,
-                    Kind::Compare(Comparison::Ge) => BinaryOp::Ge,
-                    _ => unreachable!(),
-                };
-                let term = binary(
-                    op,
-                    self.expr(c, env, &args[0])?,
-                    self.expr(c, env, &args[1])?,
+            Kind::Checked(op @ (Arithmetic::Add | Arithmetic::Sub | Arithmetic::Mul)) => {
+                let left = self.expr(c, env, &args[0])?;
+                let term = binary(op.into(), left, self.expr(c, env, &args[1])?);
+                self.add(
+                    format!("fits({}, {})", e.ty, requirement(&term, true)),
+                    ClaimKind::Fits {
+                        ty: e.ty.clone(),
+                        expr: term.clone(),
+                    },
                 );
-                if matches!(e.kind, Kind::Checked(_)) {
-                    self.add(
-                        format!("fits({}, {})", e.ty, requirement(&term, true)),
-                        ClaimKind::Fits {
-                            ty: e.ty.clone(),
-                            expr: term.clone(),
-                        },
-                    );
-                } else {
-                    self.comparisons.push((term.clone(), args[0].ty.clone()));
+                term
+            }
+            Kind::Compare(op) => {
+                let left = self.expr(c, env, &args[0])?;
+                let term = binary(op.into(), left, self.expr(c, env, &args[1])?);
+                if args[0].ty == Type::Address && !matches!(op, Comparison::Eq | Comparison::Ne) {
+                    self.address_orderings.push(term.clone());
                 }
                 term
             }
