@@ -1077,19 +1077,11 @@ fn plan(c: &Contract) -> Result<(Plan, Option<Contract>)> {
     // Host comparison and key lookup observe the entire encoded value.
     // Propagate that requirement through named types, including recursive
     // schemas. Every validation path must agree about the same record.
-    let mut exact_records = BTreeSet::new();
-    while let Some(ty) = identities.pop() {
-        identities.extend(ty.children());
-        if let Some(name) = ty.name()
-            && exact_records.insert(name.to_owned())
-        {
-            if let Some(fields) = c.record(ty) {
-                identities.extend(fields.iter().map(|(_, t)| t));
-            } else if let Some(schema) = c.schema(ty) {
-                identities.extend(schema.types());
-            }
-        }
-    }
+    let exact_records = c
+        .named_types(identities, true)
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
     let plan = Plan {
         exact_records,
         specs,

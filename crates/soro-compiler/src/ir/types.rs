@@ -208,6 +208,34 @@ impl std::fmt::Display for Type {
     }
 }
 
+impl Contract {
+    // Layouts include collection elements. Private host validation checks
+    // only the vector or map tag, deferring element checks to lookup.
+    pub(crate) fn named_types<'a>(
+        &'a self,
+        mut work: Vec<&'a Type>,
+        include_elements: bool,
+    ) -> Set<&'a str> {
+        let mut names = Set::new();
+        while let Some(ty) = work.pop() {
+            if !include_elements && matches!(ty, Type::Map(..) | Type::Vector(_)) {
+                continue;
+            }
+            work.extend(ty.children());
+            if let Some(name) = ty.name()
+                && names.insert(name)
+            {
+                if let Some(fields) = self.records.get(name) {
+                    work.extend(fields.iter().map(|(_, t)| t));
+                } else if let Some(schema) = self.schemas.get(name) {
+                    work.extend(schema.types());
+                }
+            }
+        }
+        names
+    }
+}
+
 fn byte_length(t: &str) -> Option<u32> {
     let raw = t.strip_prefix("Bytes")?;
     if raw.starts_with('+') || raw.starts_with('0') && raw.len() != 1 {

@@ -74,6 +74,39 @@ fn audit_lock_uses_source_syntax_for_storage_types() {
 }
 
 #[test]
+fn audit_locks_include_only_named_layouts_reachable_from_storage() {
+    let src = "contract Layouts {
+        enum Tag { A, B }
+        struct Key { tag: Tag, id: u64 }
+        enum Stage: u32 { Init = 1, Done = 2 }
+        struct Amount(Stage, i128)
+        union Row { Empty, Value(Amount), More([Row]) }
+        struct Unused { unused: u64 }
+        persistent rows[k: Key]: [Symbol: Row?] key ['Rows', k]
+        pub fn noop() {}
+    }";
+    let lock = |text: &str| {
+        Source::new(text, Path::new("."))
+            .audit_with_baseline()
+            .unwrap()
+            .1
+    };
+    let before = lock(src);
+    assert_eq!(before.matches("union Row").count(), 1);
+    assert!(before.contains("struct Key { tag: Tag, id: u64 }"));
+    assert_eq!(before, lock(&src.replace("unused: u64", "unused: u32")));
+    for (old, new) in [
+        ("id: u64", "id: u32"),
+        ("A, B", "A, C"),
+        ("Done = 2", "Done = 4"),
+        ("Stage, i128", "Stage, i64"),
+        ("Value(Amount)", "Saved(Amount)"),
+    ] {
+        assert_ne!(before, lock(&src.replace(old, new)), "{old}");
+    }
+}
+
+#[test]
 fn audit_tracks_ttl_literals_through_helpers_and_bindings() {
     let report = audit(
         r#"contract Renewal {

@@ -365,30 +365,16 @@ pub(super) fn dependencies(c: &Contract) -> [u8; 32] {
         functions.insert(&f.name, (params, &f.output, &f.body, targets));
     }
 
-    // Bind complete storage and ABI layouts first. For private validation
-    // the host checks a vector or map tag, leaving element checks to lookup.
-    let mut seen = BTreeSet::new();
-    for (full, mut work) in [(true, types), (false, validated)] {
-        while let Some(ty) = work.pop() {
-            if !full && matches!(ty, Type::Map(..) | Type::Vector(_)) {
-                continue;
-            }
-            work.extend(ty.children());
-            let Some(name) = ty.name() else {
-                continue;
-            };
-            if !seen.insert(name) {
-                continue;
-            }
+    // Complete storage and ABI layouts override private validation domains.
+    for (full, roots) in [(false, validated), (true, types)] {
+        for name in c.named_types(roots, full) {
             let layout = if let Some(fields) = c.records.get(name) {
-                work.extend(fields.iter().map(|(_, t)| t));
                 Layout::Record(fields, c.local_records.contains(name))
             } else if let Some(Schema::Numeric(cases)) = c.schemas.get(name)
                 && !full
             {
                 Layout::NumericDomain(cases.iter().map(|(_, value)| *value).collect())
             } else if let Some(schema) = c.schemas.get(name) {
-                work.extend(schema.types());
                 Layout::Schema(schema)
             } else if let Some(symbols) = c.enums.get(name) {
                 Layout::Symbols(symbols)

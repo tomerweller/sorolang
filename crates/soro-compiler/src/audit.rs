@@ -1,8 +1,8 @@
 //! The checked call graph supplies the conservative effect set. A separate,
 //! bounded traversal explains individual sites; it never certifies authority.
 use crate::{
-    ir::{Arithmetic, Effect, Expr, Func, Kind, LocalId, Op, Stmt, Type, Typed},
-    syntax::{StmtKind, StorageClass},
+    ir::{Arithmetic, Contract, Effect, Expr, Func, Kind, LocalId, Op, Stmt, Type, Typed},
+    syntax::{Schema, StmtKind, StorageClass},
 };
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -679,6 +679,48 @@ fn inspect<'a>(ir: &'a Typed, f: &'a Func) -> Review<'a> {
     review
 }
 
+fn type_list(types: &[Type]) -> String {
+    types
+        .iter()
+        .map(Type::to_string)
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+fn declaration(c: &Contract, name: &str) -> String {
+    if let Some(fields) = c.records.get(name) {
+        let fields = fields
+            .iter()
+            .map(|(field, ty)| format!("{field}: {ty}"))
+            .collect::<Vec<_>>();
+        return format!("struct {name} {{ {} }}", fields.join(", "));
+    }
+    match c.schemas.get(name) {
+        Some(Schema::Tuple(types)) => format!("struct {name}({})", type_list(types)),
+        Some(Schema::Union(cases)) => {
+            let tags = cases
+                .iter()
+                .map(|(tag, types)| {
+                    if types.is_empty() {
+                        tag.clone()
+                    } else {
+                        format!("{tag}({})", type_list(types))
+                    }
+                })
+                .collect::<Vec<_>>();
+            format!("union {name} {{ {} }}", tags.join(", "))
+        }
+        Some(Schema::Numeric(cases)) => {
+            let tags = cases
+                .iter()
+                .map(|(tag, value)| format!("{tag} = {value}"))
+                .collect::<Vec<_>>();
+            format!("enum {name}: u32 {{ {} }}", tags.join(", "))
+        }
+        None => format!("enum {name} {{ {} }}", c.enums[name].join(", ")),
+    }
+}
+
 pub fn report(ir: &Typed, sources: &crate::diagnostic::SourceMap) -> (String, String) {
     let mut out = format!(
         "{} — static review, not proofs. Sites may be conditional; ? means unknown.\n",
@@ -700,7 +742,10 @@ pub fn report(ir: &Typed, sources: &crate::diagnostic::SourceMap) -> (String, St
             writeln!(baseline, "    policy {path} {status}").unwrap();
         }
     }
+    let mut storage_types = vec![];
     for (n, st) in &ir.contract.storage {
+        storage_types.extend(&st.indices);
+        storage_types.push(&st.ty);
         let mut writers = vec![];
         let mut renewed = false;
         let write = Effect::Write(n.clone());
@@ -726,11 +771,7 @@ pub fn report(ir: &Typed, sources: &crate::diagnostic::SourceMap) -> (String, St
             baseline,
             "    {class} {}[{}]: {} key {:?}",
             st.path,
-            st.indices
-                .iter()
-                .map(Type::to_string)
-                .collect::<Vec<_>>()
-                .join(", "),
+            type_list(&st.indices),
             st.ty,
             st.key.lock_name()
         )
@@ -756,6 +797,9 @@ pub fn report(ir: &Typed, sources: &crate::diagnostic::SourceMap) -> (String, St
             )
             .unwrap();
         }
+    }
+    for name in ir.contract.named_types(storage_types, true) {
+        writeln!(baseline, "    {}", declaration(&ir.contract, name)).unwrap();
     }
     for f in ir.contract.functions.iter().filter(|f| f.public) {
         let review = inspect(ir, f);
