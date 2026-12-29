@@ -176,6 +176,78 @@ pub(super) fn eval_int(lit: &IntLit) -> Result<ScVal> {
 }
 
 impl Test<'_> {
+    fn stored_instance_entry(&self) -> Result<Option<(Rc<LedgerEntry>, Option<u32>)>> {
+        let key = instance_key(&self.current);
+        let entries = self.h.get_stored_entries().map_err(err)?;
+        Ok(entries
+            .into_iter()
+            .find_map(|(k, entry)| (k == key).then_some(entry).flatten()))
+    }
+
+    fn stored_persistent_entry(
+        &self,
+        key: &ScVal,
+    ) -> Result<Option<(Rc<LedgerEntry>, Option<u32>)>> {
+        let target = Rc::new(LedgerKey::ContractData(LedgerKeyContractData {
+            contract: ScAddress::Contract(self.current.clone()),
+            key: key.clone(),
+            durability: ContractDataDurability::Persistent,
+        }));
+        let entries = self.h.get_stored_entries().map_err(err)?;
+        Ok(entries
+            .into_iter()
+            .find_map(|(k, entry)| (k == target).then_some(entry).flatten()))
+    }
+
+    fn stored_value(
+        &self,
+        key: &ScVal,
+        class: StorageClass,
+    ) -> Result<Option<(ScVal, Option<u32>)>> {
+        let entries = self.h.get_stored_entries().map_err(err)?;
+        if class == StorageClass::Instance {
+            let target = Rc::new(LedgerKey::ContractData(LedgerKeyContractData {
+                contract: ScAddress::Contract(self.current.clone()),
+                key: ScVal::LedgerKeyContractInstance,
+                durability: ContractDataDurability::Persistent,
+            }));
+            return Ok(entries.into_iter().find_map(|(k, entry)| {
+                if k != target {
+                    return None;
+                }
+                let (entry, ttl) = entry?;
+                let LedgerEntryData::ContractData(data) = &entry.data else {
+                    return None;
+                };
+                let ScVal::ContractInstance(instance) = &data.val else {
+                    return None;
+                };
+                let map = instance.storage.as_deref()?;
+                let item = map.iter().find(|item| &item.key == key)?;
+                Some((item.val.clone(), ttl))
+            }));
+        }
+        let target = Rc::new(LedgerKey::ContractData(LedgerKeyContractData {
+            contract: ScAddress::Contract(self.current.clone()),
+            key: key.clone(),
+            durability: ContractDataDurability::try_from(class).map_err(err)?,
+        }));
+        Ok(entries.into_iter().find_map(|(k, entry)| {
+            if k != target {
+                return None;
+            }
+            let (entry, ttl) = entry?;
+            let LedgerEntryData::ContractData(data) = &entry.data else {
+                return None;
+            };
+            Some((data.val.clone(), ttl))
+        }))
+    }
+
+    fn missing_storage(code: ScErrorCode) -> HostError {
+        soroban_env_common::Error::from_type_and_code(ScErrorType::Storage, code).into()
+    }
+
     fn storage_op(
         &mut self,
         op: &str,
@@ -185,42 +257,54 @@ impl Test<'_> {
         mode: CallMode,
     ) -> Result<Option<ScVal>> {
         let h = &self.h;
+        // The host frame returns a Val. Keep membership separately because
+        // an existing key can hold Void (e.g. a stored `none`).
+        let mut present = true;
+        if matches!(op, helper::read | helper::has | helper::ttl) {
+            let sequence: u32 = h.get_ledger_sequence().map_err(err)?.into();
+            let stored = self.stored_value(key, class)?;
+            let result = match op {
+                helper::has => {
+                    let value = ScVal::Bool(stored.is_some());
+                    Ok(Val::try_from_val(h, &value).map_err(err)?)
+                }
+                helper::read => {
+                    present = stored.is_some();
+                    let value = stored.map_or(ScVal::Void, |(value, _)| value);
+                    Ok(Val::try_from_val(h, &value).map_err(err)?)
+                }
+                helper::ttl => match stored {
+                    Some((_, Some(live))) => {
+                        let value = ScVal::U32(live.saturating_sub(sequence));
+                        Ok(Val::try_from_val(h, &value).map_err(err)?)
+                    }
+                    Some((_, None)) => Err(Self::missing_storage(ScErrorCode::InternalError)),
+                    None => Err(Self::missing_storage(ScErrorCode::MissingValue)),
+                },
+                _ => unreachable!(),
+            };
+            return self
+                .finish_invocation(&format!("@env::{op}"), result, mode)
+                .map(|v| present.then_some(v));
+        }
         let key = Val::try_from_val(h, key).map_err(err)?;
-        let current = object(h, &self.current)?;
         let value = value
             .map(|v| Val::try_from_val(h, v))
             .transpose()
             .map_err(err)?;
-        // The host frame returns a Val. Keep membership separately because
-        // an existing key can hold Void (e.g. a stored `none`).
-        let mut present = true;
+        let prev_auth = h.snapshot_auth_manager().map_err(err)?;
+        let pending = self.tracker.entries.take();
         let result = h.with_test_contract_frame(
             self.current.clone(),
             Symbol::try_from_val(h, &"fixture").map_err(err)?,
             || match (op, value) {
                 (helper::store, Some(v)) => h.put_contract_data(key, v, class).map(Into::into),
                 (helper::erase, _) => h.del_contract_data(key, class).map(Into::into),
-                (helper::has, _) => h.has_contract_data(key, class).map(Into::into),
-                (helper::ttl, _) if class == StorageClass::Instance => {
-                    let _ = h.get_contract_data(key, class)?;
-                    Ok(h.get_contract_instance_live_until_ledger(current)?
-                        .saturating_sub(h.get_ledger_sequence()?.into())
-                        .into())
-                }
-                (helper::ttl, _) => Ok(h
-                    .get_contract_data_live_until_ledger(key, class)?
-                    .saturating_sub(h.get_ledger_sequence()?.into())
-                    .into()),
-                (helper::read, _) if h.has_contract_data(key, class)?.into() => {
-                    h.get_contract_data(key, class)
-                }
-                (helper::read, _) => {
-                    present = false;
-                    Ok(Val::VOID.into())
-                }
                 _ => unreachable!(),
             },
         );
+        h.set_auth_manager(prev_auth).map_err(err)?;
+        self.tracker.entries.replace(pending);
         self.finish_invocation(&format!("@env::{op}"), result, mode)
             .map(|v| present.then_some(v))
     }
@@ -891,14 +975,8 @@ impl Test<'_> {
                 }))
             }
             (helper::entry_bytes, [key]) => {
-                let key = LedgerKey::ContractData(LedgerKeyContractData {
-                    contract: ScAddress::Contract(self.current.clone()),
-                    key: key.clone(),
-                    durability: ContractDataDurability::Persistent,
-                });
-                let (entry, _) = h
-                    .get_ledger_entry(&Rc::new(key))
-                    .map_err(err)?
+                let (entry, _) = self
+                    .stored_persistent_entry(key)?
                     .ok_or("missing persistent entry")?;
                 Ok(U32(entry.to_xdr(XDR_LIMITS).map_err(err)?.len() as u32))
             }
@@ -959,11 +1037,15 @@ impl Test<'_> {
                 Ok(Void)
             }
             (helper::ttl, []) => {
-                let result = h
-                    .get_contract_instance_live_until_ledger(object(h, &self.current)?)
-                    .and_then(|live| {
-                        Ok(live.saturating_sub(h.get_ledger_sequence()?.into()).into())
-                    });
+                let sequence: u32 = h.get_ledger_sequence().map_err(err)?.into();
+                let result = match self.stored_instance_entry()? {
+                    Some((_, Some(live))) => {
+                        let value = ScVal::U32(live.saturating_sub(sequence));
+                        Ok(Val::try_from_val(h, &value).map_err(err)?)
+                    }
+                    Some((_, None)) => Err(Self::missing_storage(ScErrorCode::InternalError)),
+                    None => Err(Self::missing_storage(ScErrorCode::MissingValue)),
+                };
                 self.finish_invocation("@env::ttl", result, mode)
             }
             (helper::observed, [Symbol(field)]) => self.calls[self.observation_start..]
@@ -1237,34 +1319,42 @@ impl Test<'_> {
             }
         };
         let h = &self.h;
-        if let Some(account_id) = issuer {
-            let key = LedgerKey::Account(LedgerKeyAccount {
-                account_id: account_id.clone(),
-            });
-            let account = AccountEntry {
-                account_id,
-                balance: 0,
-                flags: flags.unwrap_or(0),
-                home_domain: Default::default(),
-                inflation_dest: None,
-                num_sub_entries: 0,
-                seq_num: SequenceNumber(0),
-                thresholds: Thresholds([1; 4]),
-                signers: Default::default(),
-                ext: AccountEntryExt::V0,
-            };
-            let entry = LedgerEntry {
-                data: LedgerEntryData::Account(account),
-                last_modified_ledger_seq: 0,
-                ext: LedgerEntryExt::V0,
-            };
-            h.add_ledger_entry(&Rc::new(key), &Rc::new(entry), None)
+        let prev_auth = h.snapshot_auth_manager().map_err(err)?;
+        let pending = self.tracker.entries.take();
+        let result = (|| -> Result<ScVal> {
+            if let Some(account_id) = issuer {
+                let key = LedgerKey::Account(LedgerKeyAccount {
+                    account_id: account_id.clone(),
+                });
+                let account = AccountEntry {
+                    account_id,
+                    balance: 0,
+                    flags: flags.unwrap_or(0),
+                    home_domain: Default::default(),
+                    inflation_dest: None,
+                    num_sub_entries: 0,
+                    seq_num: SequenceNumber(0),
+                    thresholds: Thresholds([1; 4]),
+                    signers: Default::default(),
+                    ext: AccountEntryExt::V0,
+                };
+                let entry = LedgerEntry {
+                    data: LedgerEntryData::Account(account),
+                    last_modified_ledger_seq: 0,
+                    ext: LedgerEntryExt::V0,
+                };
+                h.add_ledger_entry(&Rc::new(key), &Rc::new(entry), None)
+                    .map_err(err)?;
+            }
+            let a = h
+                .create_asset_contract(h.bytes_new_from_slice(bytes).map_err(err)?)
                 .map_err(err)?;
-        }
-        let a = h
-            .create_asset_contract(h.bytes_new_from_slice(bytes).map_err(err)?)
-            .map_err(err)?;
-        ScVal::try_from_val(h, &a.to_val()).map_err(err)
+            ScVal::try_from_val(h, &a.to_val()).map_err(err)
+        })();
+        let restored = h.set_auth_manager(prev_auth).map_err(err);
+        self.tracker.entries.replace(pending);
+        restored?;
+        result
     }
 
     fn eval_env_deploy(

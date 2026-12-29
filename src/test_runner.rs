@@ -660,9 +660,16 @@ impl<'a> Test<'a> {
         if self.has_instance(id)? {
             return Err(format!("contract address already occupied: {id}"));
         }
-        self.h
-            .register_test_contract(object(&self.h, id)?, contract)
-            .map_err(err)
+        let h = &self.h;
+        let prev_auth = h.snapshot_auth_manager().map_err(err)?;
+        let pending = self.tracker.entries.take();
+        let result = h
+            .register_test_contract(object(h, id)?, contract)
+            .map_err(err);
+        let restored = h.set_auth_manager(prev_auth).map_err(err);
+        self.tracker.entries.replace(pending);
+        restored?;
+        result
     }
     fn adversary(&self, id: &ContractId, mode: &str) -> Result<()> {
         if !matches!(mode, "noop" | "malformed" | "reject" | "trap") {

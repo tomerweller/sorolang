@@ -128,6 +128,102 @@ fn instance_entry_ttl_uses_the_instance_lifetime() {
 }
 
 #[test]
+fn storage_inspection_does_not_restore_expired_entries() {
+    let source = r#"contract Probe {
+        persistent p: u32 key 'p'
+        instance n: u32 key 'n'
+        init() { write p = 1; write n = 1 }
+        pub fn ping() {}
+    }
+    test "expired inspection" {
+        ttl_limits(5, 5, 100)
+        ledger(1, 1u64)
+        init()
+        ledger(10, 10u64)
+        assert env::has('Persistent', 'p') == true
+        assert env::read('Persistent', 'p') == 1
+        assert inspect(p) == 1
+        assert env::entry_bytes('p') > 0
+        assert env::ttl('Persistent', 'p') == 0
+        assert env::ttl() == 0
+        assert env::ttl('Instance', 'n') == 0
+        ping()
+    }"#;
+    assert_eq!(soro::run_tests(source).unwrap(), 1);
+}
+
+#[test]
+fn setup_helpers_preserve_enforcing_authorization() {
+    use sha2::{Digest, Sha256};
+    use soroban_env_host::{
+        Host,
+        xdr::{
+            AccountId, ContractId, ContractIdPreimage, ContractIdPreimageFromAddress, Hash,
+            HashIdPreimage, HashIdPreimageContractId, InvokeContractArgs, Limits, PublicKey,
+            ScAddress, ScSymbol, ScVal, SorobanAddressCredentials, SorobanAuthorizationEntry,
+            SorobanAuthorizedFunction, SorobanAuthorizedInvocation, SorobanCredentials, Uint256,
+            WriteXdr,
+        },
+    };
+    let h = Host::test_host_with_recording_footprint();
+    let network_id = h.with_ledger_info(|li| Ok(li.network_id)).unwrap();
+    let mut salt = [0; 32];
+    salt[31] = 150;
+    let preimage = HashIdPreimage::ContractId(HashIdPreimageContractId {
+        network_id: Hash(network_id),
+        contract_id_preimage: ContractIdPreimage::Address(ContractIdPreimageFromAddress {
+            address: ScAddress::Account(AccountId(PublicKey::PublicKeyTypeEd25519(Uint256(
+                [0xff; 32],
+            )))),
+            salt: Uint256(salt),
+        }),
+    });
+    let digest: [u8; 32] = Sha256::digest(preimage.to_xdr(Limits::none()).unwrap()).into();
+    let contract = ScAddress::Contract(ContractId(Hash(digest)));
+    let mut owner_bytes = [0; 32];
+    owner_bytes[31] = 1;
+    let owner = ScAddress::Contract(ContractId(Hash(owner_bytes)));
+    let entry = SorobanAuthorizationEntry {
+        credentials: SorobanCredentials::Address(SorobanAddressCredentials {
+            address: owner,
+            nonce: 0,
+            signature_expiration_ledger: 100,
+            signature: ScVal::Void,
+        }),
+        root_invocation: SorobanAuthorizedInvocation {
+            function: SorobanAuthorizedFunction::ContractFn(InvokeContractArgs {
+                contract_address: contract,
+                function_name: ScSymbol("ping".as_bytes().try_into().unwrap()),
+                args: Default::default(),
+            }),
+            sub_invocations: Default::default(),
+        },
+    };
+    let auth = hex::encode(entry.to_xdr(Limits::none()).unwrap());
+    let source = format!(
+        r#"contract Guarded {{
+            instance owner: Address key 'o'
+            init(who: Address) {{ write owner = who }}
+            pub fn ping() {{ auth read owner else trap }}
+        }}
+        test "helpers preserve auth" {{
+            deploy(address(1), "tests/fixtures/approving_account.soro")
+            init(address(1))
+            auth_entries(hex("{auth}"))
+            assert env::has('Persistent', ['missing']) == false
+            env::store('Persistent', 'scratch', 1)
+            assert env::read('Persistent', 'scratch') == 1
+            assert env::ttl('Persistent', 'scratch') > 0
+            env::erase('Persistent', 'scratch')
+            _ = env::asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAJXFF")
+            env::adversary(env::address(8), 'noop')
+            assert ping() == unit
+        }}"#
+    );
+    assert_eq!(soro::run_tests(&source).unwrap(), 1);
+}
+
+#[test]
 fn failed_expectations_cannot_pass_as_contract_errors() {
     let src = include_str!("../examples/soroban-examples/counter/counter.soro");
     for check in [
