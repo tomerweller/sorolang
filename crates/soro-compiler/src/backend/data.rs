@@ -310,7 +310,7 @@ impl Lower<'_> {
         ]);
         // Dense unpack checks exact names and arity, including optional
         // fields. Merely checking length misses a replaced optional key.
-        self.host(if self.exact_records.contains(record.name().unwrap()) {
+        self.host(if self.contract.exact_record(record.name().unwrap()) {
             "map_unpack_to_linear_memory"
         } else {
             "sparse_map_unpack_to_linear_memory"
@@ -451,13 +451,13 @@ impl Lower<'_> {
     }
     // obj_cmp requires at least one host object. Small values compare inline.
     pub(super) fn compare(&mut self, t: &Type, op: Comparison) {
-        let signed = match op {
-            Comparison::Eq => I::I64Eq,
-            Comparison::Ne => I::I64Ne,
-            Comparison::Lt => I::I64LtS,
-            Comparison::Gt => I::I64GtS,
-            Comparison::Le => I::I64LeS,
-            Comparison::Ge => I::I64GeS,
+        let (signed, unsigned) = match op {
+            Comparison::Eq => (I::I64Eq, I::I64Eq),
+            Comparison::Ne => (I::I64Ne, I::I64Ne),
+            Comparison::Lt => (I::I64LtS, I::I64LtU),
+            Comparison::Gt => (I::I64GtS, I::I64GtU),
+            Comparison::Le => (I::I64LeS, I::I64LeU),
+            Comparison::Ge => (I::I64GeS, I::I64GeU),
         };
         if *t == Type::I32 {
             self.push(signed);
@@ -466,13 +466,7 @@ impl Lower<'_> {
         if matches!(t, Type::U32 | Type::Bool | Type::Unit)
             || matches!(self.contract.schema(t), Some(Schema::Numeric(_)))
         {
-            self.push(match op {
-                Comparison::Lt => I::I64LtU,
-                Comparison::Gt => I::I64GtU,
-                Comparison::Le => I::I64LeU,
-                Comparison::Ge => I::I64GeU,
-                _ => signed,
-            });
+            self.push(unsigned);
             return;
         }
         let numeric = t.is_integer();
@@ -515,13 +509,7 @@ impl Lower<'_> {
                 I::End,
                 I::LocalGet(l),
                 rhs,
-                match op {
-                    Comparison::Lt if !t.is_signed() => I::I64LtU,
-                    Comparison::Gt if !t.is_signed() => I::I64GtU,
-                    Comparison::Le if !t.is_signed() => I::I64LeU,
-                    Comparison::Ge if !t.is_signed() => I::I64GeU,
-                    _ => signed,
-                },
+                if t.is_signed() { signed } else { unsigned },
             ]);
             return;
         }
