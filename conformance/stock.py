@@ -9,7 +9,7 @@ import tomllib
 from itertools import zip_longest
 from pathlib import Path
 
-from paired import unique
+from paired import observations
 from upstream import PINS, ROOT
 
 REVISION = PINS["stellar"][1]
@@ -51,23 +51,6 @@ def validate(suite, pins, spec, row):
     if json.dumps(want, sort_keys=True) != json.dumps(row, sort_keys=True):
         return "MISMATCH"
     return "EXACT" if left == right else "APPROVED_DIFFERENCE"
-
-
-def observations(path):
-    # Keep a bad line at its original position so later calls are still checked.
-    def invalid_number(value):
-        raise ValueError(f"expected integer, got {value}")
-
-    with path.open("rb") as file:
-        for line in file:
-            try:
-                if line.endswith(b"\n"):
-                    yield json.loads(line.decode(), object_pairs_hook=unique,
-                                     parse_float=invalid_number, parse_constant=invalid_number)
-                    continue
-            except ValueError:
-                pass
-            yield {"malformed": line.decode(errors="replace")}
 
 
 def report(suite, pins, specs, rows, output):

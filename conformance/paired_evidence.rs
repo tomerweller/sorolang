@@ -260,9 +260,17 @@ fn main() -> Result<()> {
     let budget = Budget::default();
     budget.charge(ContractCostType::InvokeVmFunction, None)?;
     let min_cpu = budget.get_cpu_insns_consumed()?.try_into()?;
-    for line in io::stdin().lock().lines() {
+    let mut errors = vec![];
+    for (index, line) in io::stdin().lock().lines().enumerate() {
         let (label, item): (String, Check) = serde_json::from_str(&line?)?;
-        check(item, min_cpu).map_err(|e| format!("{label}: {e}"))?;
+        if let Err(error) = check(item, min_cpu) {
+            errors.push((index, format!("{label}: {error}")));
+        }
+    }
+    if !errors.is_empty() {
+        // Distinguish rejected fields from an interrupted or malformed batch.
+        eprintln!("{}", serde_json::to_string(&errors)?);
+        std::process::exit(2);
     }
     Ok(())
 }

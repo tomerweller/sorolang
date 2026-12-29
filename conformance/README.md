@@ -794,16 +794,29 @@ Each of the 741 JSONL records covers one operation on all three builds:
 To reproduce just these checks after `amm.py` and `blend.py`:
 
 ```sh
-dir=$(mktemp -d target/integration.XXXXXXXX) &&
-SORO_INTEGRATION_EVIDENCE="$dir/integration.jsonl" \
-  cargo test --locked --release --test correctness -- --ignored amm:: blend:: &&
-python3 conformance/integration.py "$dir/integration.jsonl"
+(
+  dir=$(mktemp -d target/integration.XXXXXXXX) || exit 1
+  status=0
+  SORO_INTEGRATION_EVIDENCE="$dir/integration.jsonl" \
+    cargo test --locked --release --test correctness -- --ignored amm:: blend:: || status=1
+  python3 conformance/integration.py "$dir/integration.jsonl" || status=1
+  exit "$status"
+)
 ```
 
 Each scenario records its completed calls even if a later deployment or
 invocation stops one host. An unavailable observation is `null` and the
-comparison fails. The [reader](integration.py) checks each test's sequence
-independently because libtest can interleave tests. It verifies the physical instance
+comparison fails. The raw journal `integration.jsonl` contains the host's
+observations and errors. The [reader](integration.py) writes the final
+`EXACT` or `MISMATCH` for each expected call to `integration.report.json`,
+linked by journal sequence number. Missing records have a `null` sequence.
+CI uploads both files. The report also lists scenario and journal errors
+that fail the run even when the recorded calls match. If the host cannot
+finish verifying the cost vectors, the report lists the unresolved error
+and fails all comparisons.
+
+The reader checks each test's sequence independently because libtest can
+interleave tests. It verifies the physical instance
 hashes, module protocols, revisions, host and mainnet limits, then compares
 each of the 16 counters with the [SDK 30 performance reference](PARITY.md#decision-of-27-december-2026-sdk-30-performance-references).
 The original releases supply an additional ceiling on calls they dispatch.
@@ -819,14 +832,17 @@ and expected result or error as base64 XDR. The SHA-256 inputs are:
 - `histories`: ledger (u32), timestamp (u64), target XDR, byte length (u32)
   and method, physical argument vector XDR, success byte and result or
   error XDR, in order. Soro uses the `reference` history unless setup passes
-  a different pinned implementation hash.
-- `effects`: one compact JSON array per line containing the ledgers before
-  and after, authorization frames, ordered events with failed-call flags
-  and the rollback flag. Ledger entries retain the XDR key, entry and expiry.
-  A zero hash identifies the measured executable. Trade dependencies use
-  their Soro hashes. The trade comparisons exclude host diagnostics.
-- `costs`: the original and rebuilt Rust counter sequences, each as u64.
-  All integer encodings above are big-endian.
+  a different pinned implementation hash. Integers are big-endian.
+- `observations`: one compact JSON array per operation and profile.
+  Its six elements are the Soro, SDK 30 and original invocation arrays,
+  the shared effects array, and the SDK 30 and original cost vectors.
+  Each invocation contains ledger, timestamp, target, method, physical
+  arguments, success flag and result or error. The effects array contains
+  the ledgers before and after, authorization frames, ordered events with
+  failed-call flags and the rollback flag. Ledger entries retain the XDR
+  key, entry and expiry. A zero hash identifies the measured executable.
+  Trade dependencies use their Soro hashes. The trade comparisons exclude
+  host diagnostics.
 
 Both Rust runs must reproduce their pinned costs. All three executions
 must match the pinned effects, including when both references agree.

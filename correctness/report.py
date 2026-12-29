@@ -41,7 +41,8 @@ def check():
     # build, and never consult cached WASMs from its previous successful run.
     filters = ["--exact", *expected] if missing else []
     stellar = [] if "stellar" in missing else ["--test", "conformance"]
-    with evidence_path("integration", "integration.jsonl") as path:
+    with evidence_path("integration") as directory:
+        path = directory / "integration.jsonl"
         env = dict(os.environ, SORO_DIFFERENTIAL="1", SORO_INTEGRATION_EVIDENCE=str(path))
         with attempt(failures, "release tests"):
             passed = run_tests(expected, "--release", "--no-fail-fast", *stellar, "--test", "correctness",

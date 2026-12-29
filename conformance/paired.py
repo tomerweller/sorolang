@@ -76,6 +76,23 @@ def decode(cls, value, snapshots=None):
     return value
 
 
+def observations(path):
+    """Retain a malformed line's position so later observations can still be checked."""
+    def invalid_number(value):
+        raise ValueError(f"expected integer, got {value}")
+
+    with path.open("rb") as file:
+        for line in file:
+            try:
+                if line.endswith(b"\n"):
+                    yield json.loads(line.decode(), object_pairs_hook=unique,
+                                     parse_float=invalid_number, parse_constant=invalid_number)
+                    continue
+            except ValueError:
+                pass
+            yield {"malformed": line.decode(errors="replace")}
+
+
 def records(path, version=1):
     with path.open(encoding="utf-8") as file:
         for i, line in enumerate(file):
@@ -508,16 +525,23 @@ def check_run(run, expected, scenarios):
             f"incomplete meter run: {run.summary}")
 
 
+class InvalidFields(ValueError):
+    def __init__(self, errors):
+        self.errors = errors
+        super().__init__("invalid paired evidence: " + "; ".join(errors.values()))
+
+
 @contextmanager
 def host_batch():
     """Send each distinct typed field from the decoded observations to the pinned host once."""
-    seen = set()
+    seen = {}
 
     def add(label, kind, value):
         key = kind, value
         if key not in seen:
-            seen.add(key)
+            seen[key] = len(seen)
             batch.write(json.dumps([f"{label} {kind}", {kind: value}]) + "\n")
+        return seen[key]
 
     # Some journals are hundreds of MB. Never reopen the caller's journal by name.
     with TemporaryFile(mode="w+", encoding="ascii") as batch:
@@ -525,6 +549,10 @@ def host_batch():
         batch.seek(0)
         result = subprocess.run([cargo_executable("build", "--example", "paired_evidence")],
                                 cwd=ROOT, stdin=batch, stderr=subprocess.PIPE, text=True)
+        if result.returncode == 2:
+            errors = unique(decode(list[tuple[int, str]], json.loads(result.stderr)))
+            require(errors and max(errors) < len(seen), "invalid host batch error indices")
+            raise InvalidFields(errors)
         require(result.returncode == 0, f"invalid paired evidence: {result.stderr.strip()}")
 
 

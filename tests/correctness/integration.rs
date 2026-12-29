@@ -161,14 +161,11 @@ pub(super) fn replay(
             ));
         }
     }
-    let complete = start == failures.len();
+    let scenario_errors = start..failures.len();
     let release_protocol = if suite == "soroswap" { 20 } else { 22 };
     for (i, (module, method, ok, result)) in expected.calls.iter().enumerate() {
         let label = format!("{case} #{i} {method}");
         let steps = logs.each_ref().map(|log| log.get(i));
-        if steps.iter().all(Option::is_none) {
-            continue;
-        }
         let start = failures.len();
         let mut release_excess = vec![];
         for ((role, step), protocol) in roles.into_iter().zip(steps).zip([30, 30, release_protocol])
@@ -221,7 +218,8 @@ pub(super) fn replay(
             }
         }
         if std::env::var_os("SORO_INTEGRATION_EVIDENCE").is_some() {
-            let matched = complete && start == failures.len();
+            // These are the host's local findings. The journal reader also
+            // checks the independent per-operation pins before issuing a verdict.
             let [local, sdk, release] =
                 std::array::from_fn(|j| steps[j].map(|s| observation(roles[j], s)));
             benchmark::record(
@@ -232,7 +230,8 @@ pub(super) fn replay(
                     "protocol": soro::PROTOCOL, "limits": [limits.instructions, limits.mem_bytes],
                     "method": method, "expected": [ok, result],
                     "soro": local, "sdk": sdk, "release": release, "release_excess": release_excess,
-                    "disposition": if matched { "EXACT" } else { "MISMATCH" },
+                    "host_errors": &failures[start..],
+                    "scenario_errors": if i == 0 { &failures[scenario_errors.clone()] } else { &[] },
                 }),
             );
         }
