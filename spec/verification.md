@@ -6,7 +6,7 @@ Soro verifies compiled Soroban WebAssembly directly using Certora Prover 8.22.0-
 
 ## Quick workflow
 
-From the repository root, with Java 21, `z3`, `cvc5` on `PATH` and
+From the repository root, with Java 21, `z3`, `cvc5` and `rustfilt` on `PATH` and
 `SORO_CERTORA_JAR` pointing to `certora-prover-8.22.0-soro.3.jar`:
 
 ```sh

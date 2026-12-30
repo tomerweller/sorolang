@@ -4,7 +4,7 @@ The [gates](PLAN.md) apply to specific pairs of programs on protocol 30. They do
 
 ## Reproduce
 
-Use Python 3.11+, Rust 1.95.0 with `wasm32v1-none`, Stellar CLI 30.0.1, wasm-tools 1.264.0, Java 21, `z3`, `cvc5` and Certora Prover 8.22.0-soro.3. The [CI workflow](../.github/workflows/ci.yml) pins the tools. From the repository root:
+Use Python 3.11+, Rust 1.95.0 with `wasm32v1-none`, Stellar CLI 30.0.1, wasm-tools 1.264.0, Java 21, `z3`, `cvc5`, `rustfilt` and Certora Prover 8.22.0-soro.3. The [CI workflow](../.github/workflows/ci.yml) pins the tools. From the repository root:
 
 ```sh
 python3 conformance/build.py
