@@ -19,10 +19,10 @@ from suites import attempt, passed_tests
 
 # Independently reviewed complete stock journals, including all physical
 # ledger references, diagnostics, child frames and all recovery getters.
-STOCK_ORIGINAL = "ce006b7352035f78e2c56cae523266957642a1d8a465e24a1171cfee3eace490"
+STOCK_ORIGINAL = "252b2072efc707301ece46c3e5e372474bc95181122ee4bc7a23e6480067b655"
 STOCK_SDK30 = "760d3458dcdc65aa767c878ae6262eb13d881357b41e3da57d92783bd3e7af19"
 AUDITOR = "oz_token_auditor_integration"
-AUDITOR_ORIGINAL = "be5f4a9762c1b631df7e879f9bb589eee424b11d6eb177a48ce8db82a02af707"
+AUDITOR_ORIGINAL = "28a1af254ba626b89ae4e5d9ebc3cff46a3712562adaf3dc834bf99ffc3000bf"
 AUDITOR_SDK30 = "f811dfddaf429e011d0620234c97b4c854bfd5b28e5bc84b4ed5574e46f70738"
 
 INVENTORY = {
@@ -226,7 +226,7 @@ def inspect(folder, suite, report):
                 if child:
                     oz.check(not mismatches and row["label"] == "claw-valid"
                              and sdk30["method"] == "transfer" and higher == [1]
-                             and timing["costs"][1] == 5_450_322 and roles[2]["costs"][1] == 3_410_434
+                             and timing["costs"][1] == 5_450_322 and roles[2]["costs"][1] == 3_409_977
                              and costs == oz_graph.OZ_TRANSFER
                              and vectors == [oz_graph.OZ_TRANSFER, oz_graph.OZ_TRANSFER,
                                              oz_graph.SORO_TRANSFER], f"{label}: transfer")

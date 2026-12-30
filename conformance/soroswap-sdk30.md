@@ -42,18 +42,24 @@ changes in Rust ceilings. All other fields are unchanged.
 | Persistent rent | 0 | 11 |
 | Persistent rent divided by 12 | 0 | 11 |
 
-For `create_pair`, both hosts extend the same protocol 30 Soro pair
-`764c3087146d01187b7730695bf05cc7fb241880d58b45bfaa666245f78a84db`
-from ledger 4,095 to 518,400. The frozen persistent rent ledger-byte limit
-falls from 156,656,608,785 to 123,815,663,010. Pinning it independently
+When the limits were frozen, both hosts ran `create_pair` with the same
+protocol 30 Soro pair
+`6654dfb4f4079d3e15c0542e83fe0dc67cf5cf76d3509042d204d22dc87e30a3`
+and extended it from ledger 4,095 to 518,400. The frozen persistent rent
+ledger-byte limit fell from 156,656,608,785 to 123,815,663,010. Pinning it independently
 catches growth in the shared fixture even if both live costs rise together.
 
-The complete strict journal (SHA-256
+The complete strict journal at that point (SHA-256
 `0a89d01eee5cdfd2cd90f0fc390c5d23bf42b4865672cf2ca506febc3c161ab3`)
 contained 528 calls and 15 probes. Its Rust vectors reproduce all 2,896
 limits. The router evidence also passed the independent checker.
 
-## Reproduce
+## Check the current compiler
+
+The [current pair](paired-soro.txt) costs 121,547,577,960 persistent rent
+ledger-bytes on each host. The checker still enforces the original ceiling
+and the live minimum in every dimension. Regenerating the minima with a
+different pair can change the Rust costs too.
 
 From the repository root, with the pinned tools available:
 
@@ -65,13 +71,13 @@ SORO_METER_CASE=soroswap_ SORO_METER_EVIDENCE="$dir/soroswap.jsonl" \
   cargo test --locked --release -p soro-conformance --lib amm_invocations -- --exact --ignored &&
 SORO_TRADE_EVIDENCE="$dir/soroswap-trades.jsonl" \
   cargo test --locked --release --test correctness amm::soroswap_round_trip -- --exact --ignored &&
-python3 conformance/generate_soroswap_limits.py "$dir/soroswap.jsonl" > "$dir/soroswap-candidate.json" &&
-cmp conformance/soroswap-limits.json "$dir/soroswap-candidate.json" &&
 python3 conformance/check_soroswap.py "$dir"
 ```
 
+The checker writes the per-operation vectors to `soroswap-costs.json` alongside the journals.
 The [standalone generator](generate_soroswap_limits.py) reads matched builds
 from `target/reference/matched` by default. It requires all three summaries
-and prints a candidate without updating the checker or its pin. The reviewed
-file SHA-256 is `95abb73521a87a5306f461286e0662591397cbfc4eab7c812d6e874da0a894bb`.
-The checker writes the per-operation vectors to `soroswap-costs.json` alongside the journals.
+and prints a candidate without updating the checker or its pin.
+
+To reproduce the frozen minima, use the [original compiler, pair and commands](https://github.com/tomerweller/sorolang/blob/ce1ec505b55e953c07f50d13f3659f6fb41facee/conformance/soroswap-sdk30.md#reproduce).
+The reviewed file SHA-256 is `95abb73521a87a5306f461286e0662591397cbfc4eab7c812d6e874da0a894bb`.

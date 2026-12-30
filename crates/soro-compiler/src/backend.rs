@@ -787,66 +787,6 @@ pub(crate) fn pinned(c: &Contract) -> Vec<usize> {
         .collect()
 }
 
-/// Materialize structured if results in fresh locals before the join. This is
-/// ordinary stack lowering: neither arm nor its trapping behavior changes.
-/// Certora 8.22.0 cannot translate the equivalent value-returning if form.
-fn join_results(ops: impl ExactSizeIterator<Item = Op>, slots: &mut u32) -> Vec<Op> {
-    let mut out = Vec::with_capacity(ops.len());
-    let mut frames: Vec<Option<(u32, bool)>> = vec![];
-    let mut pool = vec![];
-    let mut depth = 0usize;
-    for op in ops {
-        match op {
-            Op::Wasm(I::If(BlockType::Result(ty))) => {
-                if depth == pool.len() {
-                    pool.push(*slots);
-                    *slots += 1;
-                }
-                let local = pool[depth];
-                depth += 1;
-                // Function temporaries are i64; narrow i32 joins on reload.
-                frames.push(Some((local, ty == ValType::I32)));
-                out.push(Op::Wasm(I::If(BlockType::Empty)));
-            }
-            Op::Wasm(I::If(_)) | Op::Wasm(I::Block(_)) | Op::Wasm(I::Loop(_)) => {
-                frames.push(None);
-                out.push(op);
-            }
-            Op::Wasm(I::Else) => {
-                if let Some(Some((local, narrow))) = frames.last()
-                    && !optimize::ends_unreachable(&out)
-                {
-                    if *narrow {
-                        out.push(Op::Wasm(I::I64ExtendI32U));
-                    }
-                    out.push(Op::Wasm(I::LocalSet(*local)));
-                }
-                out.push(op);
-            }
-            Op::Wasm(I::End) => {
-                if let Some((local, narrow)) = frames.pop().flatten() {
-                    depth -= 1;
-                    if !optimize::ends_unreachable(&out) {
-                        if narrow {
-                            out.push(Op::Wasm(I::I64ExtendI32U));
-                        }
-                        out.push(Op::Wasm(I::LocalSet(local)));
-                    }
-                    out.push(op);
-                    out.push(Op::Wasm(I::LocalGet(local)));
-                    if narrow {
-                        out.push(Op::Wasm(I::I32WrapI64));
-                    }
-                } else {
-                    out.push(op);
-                }
-            }
-            _ => out.push(op),
-        }
-    }
-    out
-}
-
 /// Compile a checked contract to a deployable module.
 ///
 /// Filling a buffer takes one host call where a growing vector or map takes
@@ -1198,8 +1138,7 @@ fn emit_module(
                 op => resolved.push(op),
             }
         }
-        // Single-use aggregates are only visible once spliced in.
-        body.ops = join_results(resolved.drain(..), &mut body.slots);
+        std::mem::swap(&mut body.ops, &mut resolved);
     }
     let mut program = optimize::Program {
         bodies,

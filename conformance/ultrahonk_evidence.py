@@ -14,8 +14,8 @@ SORO = SHA256["ultrahonk_soro"]
 SDK30 = SHA256["ultrahonk_sdk30"]
 # All four inventories must match the same independently measured modules
 # [SORO, WASM]. Their custom sections follow the data section (wasm-tools objdump).
-FULL = [14_677, 22_320]
-CORE = [13_463, 20_871]
+FULL = [14_495, 22_320]
+CORE = [13_281, 20_871]
 # SHA-256 of each ordered suite's JSON identity rows (see check below).
 # Pin inputs and expected results, not measured costs or elapsed times.
 SUITES = {

@@ -8,7 +8,18 @@ use soroban_env_host::{
     Env, Host, Symbol, TryFromVal,
     xdr::{Limits, ReadXdr, ScSpecEntry, ScSpecTypeDef},
 };
-use wasmparser::{BlockType, Operator, Parser, Payload};
+use wasmparser::{BlockType, Operator, Parser, Payload, ValType};
+
+fn operators(wasm: &[u8]) -> impl Iterator<Item = Operator<'_>> {
+    Parser::new(0)
+        .parse_all(wasm)
+        .filter_map(|payload| match payload.unwrap() {
+            Payload::CodeSectionEntry(body) => Some(body.get_operators_reader().unwrap()),
+            _ => None,
+        })
+        .flatten()
+        .map(Result::unwrap)
+}
 
 #[test]
 fn published_storage_types_reach_xdr_without_changing_code() {
@@ -1405,15 +1416,11 @@ fn u32_power_of_two_literals_eliminate_division_and_remainder() {
     fn div_rem_counts(source: &str) -> (usize, usize) {
         let wasm = soro::compile(source).unwrap();
         let mut counts = (0, 0);
-        for payload in Parser::new(0).parse_all(&wasm) {
-            if let Payload::CodeSectionEntry(body) = payload.unwrap() {
-                for op in body.get_operators_reader().unwrap() {
-                    match op.unwrap() {
-                        Operator::I64DivU => counts.0 += 1,
-                        Operator::I64RemU => counts.1 += 1,
-                        _ => {}
-                    }
-                }
+        for op in operators(&wasm) {
+            match op {
+                Operator::I64DivU => counts.0 += 1,
+                Operator::I64RemU => counts.1 += 1,
+                _ => {}
             }
         }
         counts
@@ -1617,7 +1624,60 @@ fn sdk_linker_is_a_local_no_result_anchor_outside_the_spec() {
 }
 
 #[test]
-fn emits_local_if_joins_and_bulk_vector_keys() {
+fn conditional_expressions_keep_their_wasm_result_types() {
+    let source = r#"contract Choose {
+        pub view fn pick(a: Symbol, b: Symbol, x: u32) -> u32 {
+            return if a < b { 1 } else { 20 / x }
+        }
+    }
+    test "only the selected arm runs" {
+        assert pick('a', 'b', 0) == 1
+        assert pick('b', 'a', 4) == 5
+        assert pick('a_very_long_name', 'b', 0) == 1
+        assert env::fails(pick('b', 'a', 0)) != unit
+    }"#;
+    assert_eq!(soro::run_tests(source).unwrap(), 1);
+    let wasm = soro::compile(source).unwrap();
+    let results = operators(&wasm)
+        .filter_map(|op| match op {
+            Operator::If { blockty } => Some(blockty),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert!(results.contains(&BlockType::Type(ValType::I32)));
+    assert!(results.contains(&BlockType::Type(ValType::I64)));
+}
+
+#[test]
+fn inlined_returns_preserve_the_callers_operands() {
+    let source = r#"contract Pick {
+        instance saved: u32
+        fn choose(x: u32) -> u32 {
+            if x == 0 { return 7 }
+            write saved = x
+            return read saved else trap
+        }
+        pub fn add(a: u32, x: u32) -> u32 { return a + choose(x) }
+        pub view fn last() -> u32 { return read saved ?? 0 }
+    }
+    test "early return and fallthrough" {
+        assert add(10, 2) == 12
+        assert add(20, 0) == 27
+        assert last() == 2
+    }"#;
+    assert_eq!(soro::run_tests(source).unwrap(), 1);
+    let wasm = soro::compile(source).unwrap();
+    let result = BlockType::Type(ValType::I64);
+    assert!(
+        operators(&wasm).any(|op| matches!(op, Operator::Block { blockty } if blockty == result))
+    );
+    assert!(
+        operators(&wasm).any(|op| matches!(op, Operator::Loop { blockty } if blockty == result))
+    );
+}
+
+#[test]
+fn nested_if_results_and_bulk_vector_keys() {
     let nested = r#"
     contract Nested {
         persistent scores[account: Address]: i128 key ['Score', account]
@@ -1646,25 +1706,11 @@ fn emits_local_if_joins_and_bulk_vector_keys() {
         let wasm = soro::compile(source).unwrap();
         let mut imports = vec![];
         for payload in Parser::new(0).parse_all(&wasm) {
-            match payload.unwrap() {
-                Payload::ImportSection(reader) => {
-                    for import in reader.into_imports() {
-                        let import = import.unwrap();
-                        imports.push((import.module, import.name));
-                    }
+            if let Payload::ImportSection(reader) = payload.unwrap() {
+                for import in reader.into_imports() {
+                    let import = import.unwrap();
+                    imports.push((import.module, import.name));
                 }
-                Payload::CodeSectionEntry(body) => {
-                    for op in body.get_operators_reader().unwrap() {
-                        if let Operator::If { blockty } = op.unwrap() {
-                            assert_eq!(
-                                blockty,
-                                BlockType::Empty,
-                                "{name} emitted value-returning if"
-                            );
-                        }
-                    }
-                }
-                _ => {}
             }
         }
         assert!(

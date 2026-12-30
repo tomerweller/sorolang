@@ -5,6 +5,9 @@ use optimize::{Body, StackTypes, bytes, encode};
 use std::hash::{DefaultHasher, Hasher};
 
 const LONGEST: usize = 48;
+// Every helper adds a function to instantiate and a call at each use.
+// Keep small repetitions inline even outside loops.
+const MIN_SAVINGS: usize = 64;
 
 /// A run that behaves like a function: it takes operands and locals, leaves
 /// one i64 and assigns nothing that is read later.
@@ -65,6 +68,14 @@ fn normalize(op: &Op, names: &mut Vec<u32>, out: &mut Vec<u8>) {
 }
 
 impl Run {
+    /// Estimated bytes saved after paying for the calls, the helper's
+    /// header and the loads that put its operands back on the stack.
+    fn savings(&self, uses: usize) -> usize {
+        let call = 2 + 2 * self.inputs.len();
+        let body = self.size + 2 * self.operands + 6;
+        (uses * self.size.saturating_sub(call)).saturating_sub(body)
+    }
+
     fn key(&self, bodies: &[Body]) -> Vec<u8> {
         let (mut names, mut out) = (vec![], vec![]);
         for op in &bodies[self.body].ops[self.start..=self.end] {
@@ -116,7 +127,7 @@ fn runs(
 ) {
     let mut stack: Vec<bool> = vec![];
     let mut operands = 0;
-    let mut scopes: Vec<usize> = vec![];
+    let mut scopes: Vec<(usize, Option<bool>)> = vec![];
     let mut names: Vec<u32> = vec![];
     let mut inputs: Vec<u32> = vec![];
     let mut assigned: Vec<u32> = vec![];
@@ -136,21 +147,28 @@ fn runs(
             operands += 1;
             true
         };
-        let floor = scopes.last().copied().unwrap_or(0);
+        let floor = scopes.last().map_or(0, |s| s.0);
         match op {
-            Op::Wasm(I::If(BlockType::Empty)) => {
+            Op::Wasm(I::If(ty)) => {
                 if !pop(&mut stack, floor, false) {
                     return;
                 }
-                scopes.push(stack.len());
+                let result = match ty {
+                    BlockType::Empty => None,
+                    BlockType::Result(I64) => Some(true),
+                    BlockType::Result(ValType::I32) => Some(false),
+                    _ => return,
+                };
+                scopes.push((stack.len(), result));
             }
             Op::Wasm(I::Else | I::End) => {
-                let Some(&height) = scopes.last() else {
+                let Some(&(height, result)) = scopes.last() else {
                     return;
                 };
                 stack.truncate(height);
                 if matches!(op, Op::Wasm(I::End)) {
                     scopes.pop();
+                    stack.extend(result);
                 }
             }
             Op::Wasm(I::Unreachable) if !scopes.is_empty() => {}
@@ -298,11 +316,9 @@ pub(super) fn outline(bodies: &mut Vec<Body>) {
                     uses.push(run);
                 }
             }
-            let first = &uses[0];
-            let call = 2 + 2 * first.inputs.len();
-            let body = first.size + 2 * first.operands + 6;
-            let gain = (uses.len() * first.size.saturating_sub(call)) as i64 - body as i64;
-            if gain >= 8 && uses.len() > 1 {
+            let first = uses[0];
+            let gain = first.savings(uses.len());
+            if gain >= MIN_SAVINGS {
                 let key = first.key(bodies);
                 if uses[1..].iter().all(|u| u.key(bodies) == key) {
                     ranked.push((gain, key, uses));
@@ -324,12 +340,10 @@ pub(super) fn outline(bodies: &mut Vec<Body>) {
             }
             let free = |u: &&Run| taken[u.body].iter().all(|&(a, b)| u.end < a || u.start > b);
             let uses = uses.into_iter().filter(free).collect::<Vec<_>>();
-            if uses.len() < 2 {
+            let Some(&first) = uses.first() else {
                 continue;
-            }
-            let first = &uses[0];
-            let call = 2 + 2 * first.inputs.len();
-            if uses.len() * first.size.saturating_sub(call) < first.size + 2 * first.operands + 14 {
+            };
+            if first.savings(uses.len()) < MIN_SAVINGS {
                 continue;
             }
             let index = (bodies.len() + added.len()) as u32;
@@ -387,6 +401,49 @@ pub(super) fn outline(bodies: &mut Vec<Body>) {
             }
         }
         bodies.extend(added);
+    }
+}
+
+#[test]
+fn outline_uses_both_if_result_types_and_keeps_small_savings_inline() {
+    let body = || Body {
+        arity: 1,
+        slots: 1,
+        cold: true,
+        ops: [
+            I::I64Const(9),
+            I::LocalGet(0),
+            I::I64Eqz,
+            I::If(BlockType::Result(ValType::I32)),
+            I::I32Const(1),
+            I::Else,
+            I::I32Const(0),
+            I::End,
+            I::If(BlockType::Result(I64)),
+            I::I64Const(3),
+            I::Else,
+            I::Unreachable,
+            I::End,
+            I::I64Add,
+            I::End,
+        ]
+        .map(Op::Wasm)
+        .into(),
+    };
+    // Replacing this 21-byte sequence costs four bytes per use and a
+    // 27-byte helper. Five uses save 58 bytes; six save 75.
+    let mut few = (0..5).map(|_| body()).collect();
+    outline(&mut few);
+    assert_eq!(few.len(), 5);
+
+    let mut many = (0..6).map(|_| body()).collect();
+    outline(&mut many);
+    assert_eq!(many.len(), 7);
+    for caller in &many[..6] {
+        assert!(matches!(
+            caller.ops.as_slice(),
+            [Op::Wasm(I::LocalGet(0)), Op::LocalCall(6), Op::Wasm(I::End)]
+        ));
     }
 }
 
