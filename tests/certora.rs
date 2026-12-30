@@ -2220,6 +2220,34 @@ fn aliases_and_conditional_snapshots_agree_on_the_host_and_emit_rules() {
 
 #[test]
 #[ignore = "requires Certora Prover"]
+fn prove_nested_if_results_and_refute_swapped_arms() {
+    let source = r#"contract Choose {
+        pub fn pick(a: bool, b: bool) -> u32 {
+            return 4 + (if a { if b { 1 } else { 2 } } else { 3 })
+        }
+        spec {
+            pick(a, b) {
+                ensures !a || !b || result == 5
+                ensures !a || b || result == 6
+                ensures a || result == 7
+            }
+        }
+    }"#;
+    prove(source).unwrap();
+    for mutant in [
+        source.replace("if a", "if !a"),
+        source.replace("if b", "if !b"),
+    ] {
+        assert_refuted(
+            &prove(&mutant).unwrap_err(),
+            &["__certora_method_pick"],
+            &[],
+        );
+    }
+}
+
+#[test]
+#[ignore = "requires Certora Prover"]
 fn prove_conditional_snapshots_and_refute_reversed_selection() {
     prove(CONDITIONAL_SPEC).unwrap();
     let wrong = CONDITIONAL_SPEC.replace("old(exists n)", "!old(exists n)");

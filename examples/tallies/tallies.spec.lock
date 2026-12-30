@@ -1,6 +1,6 @@
 // Certora: 18/18 formal claims proven; 0 unresolved; 0 methods without proven postconditions.
 guarantees Tallies {
-    // Soroban 30; Certora 8.22.0-soro.3; bitvectors; full i128 inputs and snapshots
+    // Soroban 30; Certora 8.22.0-soro.4; bitvectors; full i128 inputs and snapshots
     standard Core_v1
     invariant forall account: Address => read_or(totals[account], 0) >= 0
 
@@ -31,4 +31,4 @@ requirements { // Evidence collected separately from proofs.
     runtime *: on_failure rollback // Core_v1
     runtime increment: rejects Unauthorized when valid_args() && root_allowlist_denies(user) && no_credentials() // inferred
 }
-// obligations: sha256:b77ba3107dc9680907fe026647ec9fd1036c0931af107f401c62f88b3fb2b3cb
+// obligations: sha256:5c9f4d77a8c387af4f66dc937030605e3bcc3449e71cb8e0a905e92a3c308fa0

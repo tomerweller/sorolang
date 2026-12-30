@@ -306,16 +306,16 @@ class VerificationFailures(NegativeProof):
         )
         self.assertEqual(data["proof"], "incomplete")
         self.assertEqual(data["spec_lock"], "not checked")
-        self.assertIn("certora-prover-8.22.0-soro.3.jar", error)
+        self.assertIn("certora-prover-8.22.0-soro.4.jar", error)
         self.assertIn("--quick", error)
 
     def test_wrong_prover_build(self):
-        jar = self.root / "certora-prover-8.22.0-soro.3.jar"
+        jar = self.root / "certora-prover-8.22.0-soro.4.jar"
         jar.write_bytes(b"untrusted build")
         data, error = self.failure(SORO_CERTORA_JAR=str(jar), PATH=str(self.root))
         self.assertEqual(data["proof"], "incomplete")
         self.assertEqual(data["spec_lock"], "not checked")
-        self.assertIn("JAR SHA-256 does not match version 8.22.0-soro.3", error)
+        self.assertIn("JAR SHA-256 does not match version 8.22.0-soro.4", error)
 
     def test_changed_lock(self):
         lock = self.root / "tallies.spec.lock"

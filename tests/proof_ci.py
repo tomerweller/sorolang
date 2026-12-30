@@ -40,6 +40,7 @@ CONTROLS = {
         "pre_call_storage_is_typed_after_bindings_and_in_branches",
         "prove_authored_siblings_and_refute_false_versions",
         "prove_conditional_snapshots_and_refute_reversed_selection",
+        "prove_nested_if_results_and_refute_swapped_arms",
         "prove_rule_paths_and_reject_unreachable_or_incorrect_branches",
         "settlement::compiled_token_leg",
         "settlement::linked_swap",

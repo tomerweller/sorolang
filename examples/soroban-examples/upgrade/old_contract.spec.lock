@@ -1,6 +1,6 @@
 // Certora: 17/17 formal claims proven; 0 unresolved; 0 methods without proven postconditions.
 guarantees Old {
-    // Soroban 30; Certora 8.22.0-soro.3; bitvectors; full i128 inputs and snapshots
+    // Soroban 30; Certora 8.22.0-soro.4; bitvectors; full i128 inputs and snapshots
     standard Core_v1
 
     init(admin: Address) {
@@ -33,4 +33,4 @@ requirements { // Evidence collected separately from proofs.
     runtime *: on_failure rollback // Core_v1
     audit upgrade: ensures authorized(old(owner)) for invocation before upgrade // inferred
 }
-// obligations: sha256:98d89e71cca97b6a3cab17f617bdeee2f3dfeb57386bdaaeec2063104d414b70
+// obligations: sha256:64f3ce8ecb8c7bb5bb3ae7c46e7b32acaffd067ba86506757f2d7a4ccec2ac94

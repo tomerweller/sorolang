@@ -1,6 +1,6 @@
 // Certora: 6/6 formal claims proven; 0 unresolved; 1 methods without proven postconditions.
 guarantees SingleOffer {
-    // Soroban 30; Certora 8.22.0-soro.3; bitvectors; full i128 inputs and snapshots
+    // Soroban 30; Certora 8.22.0-soro.4; bitvectors; full i128 inputs and snapshots
     standard Core_v1
 
     create(seller: Address, sell_token: Address, buy_token: Address, sell_price: u32, buy_price: u32) {
@@ -32,4 +32,4 @@ guarantees SingleOffer {
 requirements { // Evidence collected separately from proofs.
     runtime *: on_failure rollback // Core_v1
 }
-// obligations: sha256:c71da4b357666d7d9e90c6ca5041f64331007b4d989fa26c31b7a973f53dcd28
+// obligations: sha256:962e51e3b7d126f383e881002bd1e01238d6c200a6d52dfaf7906897cff5d17a

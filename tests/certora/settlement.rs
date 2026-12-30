@@ -219,7 +219,7 @@ fn linked_swap() {
     for (jar, digest) in [
         (
             &prover,
-            "2e1b48a010798d99f11dce939fec36764588e08b7ba31dadadbc4ee8de71cfe1",
+            "8e686250de44327aa69e519b00b99c029f113bf4e5710b922d945efb8f154da7",
         ),
         (&linked, digest),
     ] {
@@ -303,7 +303,14 @@ fn linked_swap() {
     let controls = java().arg("linked.Controls").output().unwrap();
     assert!(controls.status.success(), "{controls:?}");
     let log = String::from_utf8(controls.stdout).unwrap();
-    assert!(log.contains("VERIFIED branch: 3 feasible paths, 3 assertions"));
+    for method in ["fork", "typed", "unwind", "again", "table", "exit"] {
+        assert!(
+            log.contains(&format!(
+                "VERIFIED {method}: 3 feasible paths, 3 assertions"
+            )),
+            "{log}"
+        );
+    }
     report["controls"] = log.into();
     let mut java = java();
     java.arg("tests/certora/LinkedSwap.java");

@@ -597,16 +597,16 @@ controls never replace the full comparison for the inventory path.
 ## Contract build times
 
 <!-- build-times -->
-Median Rust/Soro rebuild time: **131×** across 5 Stellar examples.
-Measured [Soro `953512a`](https://github.com/tomerweller/sorolang/tree/953512a73359a07f9f774291de2dad40508a77d8) on Linux (Intel(R) Xeon(R) Processor @ 2.60GHz), Rust 1.95.0, Stellar CLI 30.0.1 and Soroban SDK 30.0.0.
+Median Rust/Soro rebuild time: **159×** across 5 Stellar examples.
+Measured [Soro `9ce7a42`](https://github.com/tomerweller/sorolang/tree/9ce7a4283b085435d7633e6faab9779cde70dc55) on Linux (AMD Ryzen 9 9950X 16-Core Processor), Rust 1.95.0, Stellar CLI 30.0.1 and Soroban SDK 30.0.0.
 
 | Contract | Renamed export | Soro (ms) | Rust SDK (ms) | Rust / Soro |
 | --- | --- | ---: | ---: | ---: |
-| increment | `increment` | 2.779 | 364.499 | 131× |
-| atomic_swap | `swap` | 2.940 | 408.192 | 139× |
-| token | `mint` | 6.018 | 660.732 | 110× |
-| liquidity_pool | `deposit` | 9.601 | 625.061 | 65× |
-| timelock | `claim` | 3.761 | 566.154 | 151× |
+| increment | `increment` | 0.917 | 154.555 | 169× |
+| atomic_swap | `swap` | 1.087 | 172.430 | 159× |
+| token | `mint` | 2.446 | 297.067 | 121× |
+| liquidity_pool | `deposit` | 3.238 | 274.106 | 85× |
+| timelock | `claim` | 1.303 | 244.679 | 188× |
 <!-- /build-times -->
 
 Each row compares the median wall time of **12 identical export renames per
@@ -711,9 +711,9 @@ The `soroswap-costs` CI artifact records the source and upstream revisions,
 each deployed implementation hash, the raw child identities and expiries,
 and all 16 resource fields for every operation in each inventory. The
 [frozen limits](soroswap-limits.json) are the field-by-field [SDK 30 minima](soroswap-sdk30.md) at
-`2adfed2e30cdc37a9d783509be3f89c84b7a1186` with source-account deployments
-and protocol-30 pair fixture SHA-256
-`764c3087146d01187b7730695bf05cc7fb241880d58b45bfaa666245f78a84db`.
+`2adfed2e30cdc37a9d783509be3f89c84b7a1186` with source-account deployments.
+The current protocol-30 pair fixture has SHA-256
+`e6daf5b8247a4d32e40f3104fc4a0713b1a68211f91b8d7abbdbbd94f7364500`.
 The [CI verifier](check_soroswap.py) checks the limits file's SHA-256
 before reading any ceilings. The three inventories must agree on the full
 host observations for every deployment, method and linker probe.
@@ -881,8 +881,8 @@ by 12. Each component must be no higher than its SDK counterpart.
 
 | Suite | Paired calls | Higher CPU in Soro | Median CPU change vs Rust |
 | --- | ---: | ---: | ---: |
-| Reflector | 288 | 0 | −27.1% |
-| Governor and Votes, including subcall | 63 | 0 | −26.2% |
+| Reflector | 288 | 0 | −27.4% |
+| Governor and Votes, including subcall | 63 | 0 | −30.5% |
 
 The Reflector comparison uses the optimized Pulse and Beam
 WASMs at `b006d297ac1a11dbf97de5f74b9e45dac1acb14a`. Run it with

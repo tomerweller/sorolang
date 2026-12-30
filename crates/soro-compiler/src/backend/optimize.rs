@@ -204,9 +204,8 @@ impl Program {
                     Op::LocalCall(t) if uses[*t as usize] == 1 => {
                         let base = p.bodies[i].slots;
                         let callee = &p.bodies[*t as usize];
-                        let result = base + callee.slots;
                         splice(&mut out, callee, base, loops.contains(&true));
-                        p.bodies[i].slots = result + 1;
+                        p.bodies[i].slots = base + callee.slots;
                         continue;
                     }
                     _ => {}
@@ -497,34 +496,26 @@ fn splice(out: &mut Vec<Op>, callee: &Body, base: u32, in_loop: bool) {
             }
         }
     }
-    let result = base + callee.slots;
     let (last, body) = callee.ops.split_last().unwrap();
     assert!(matches!(last, Op::Wasm(I::End)));
     let returns = body.iter().any(|op| matches!(op, Op::Wasm(I::Return)));
     if returns {
-        out.push(Op::Wasm(I::Block(BlockType::Empty)));
+        // An early return branches to the end of the inlined call with its value.
+        out.push(Op::Wasm(I::Block(BlockType::Result(I64))));
     }
     // The call was prepaid with the rest of its scope. A longer body needs a
     // scope of its own so that paths which stop earlier do not pay for it.
     let scoped = scope_fuel(body) > CALL;
     if scoped {
-        out.push(Op::Wasm(I::Loop(BlockType::Empty)));
+        out.push(Op::Wasm(I::Loop(BlockType::Result(I64))));
     }
     let mut depth = u32::from(scoped);
-    let value = |out: &mut Vec<Op>| {
-        if !ends_unreachable(out) {
-            out.push(Op::Wasm(I::LocalSet(result)));
-        }
-    };
     for op in body {
         let op = match op {
             Op::Wasm(I::LocalGet(l)) => Op::Wasm(I::LocalGet(l + base)),
             Op::Wasm(I::LocalSet(l)) => Op::Wasm(I::LocalSet(l + base)),
             Op::Wasm(I::LocalTee(l)) => Op::Wasm(I::LocalTee(l + base)),
-            Op::Wasm(I::Return) => {
-                out.push(Op::Wasm(I::LocalSet(result)));
-                Op::Wasm(I::Br(depth))
-            }
+            Op::Wasm(I::Return) => Op::Wasm(I::Br(depth)),
             op => {
                 match op {
                     Op::Wasm(I::If(_) | I::Loop(_) | I::Block(_)) => depth += 1,
@@ -536,16 +527,12 @@ fn splice(out: &mut Vec<Op>, callee: &Body, base: u32, in_loop: bool) {
         };
         out.push(op);
     }
-    if returns || scoped {
-        value(out);
-        for _ in 0..u32::from(returns) + u32::from(scoped) {
-            out.push(Op::Wasm(I::End));
-        }
-        out.push(Op::Wasm(I::LocalGet(result)));
+    for _ in 0..usize::from(returns) + usize::from(scoped) {
+        out.push(Op::Wasm(I::End));
     }
 }
 
-pub(super) fn ends_unreachable(ops: &[Op]) -> bool {
+fn ends_unreachable(ops: &[Op]) -> bool {
     matches!(
         ops.last(),
         Some(Op::Wasm(I::Unreachable | I::Return | I::Br(_)))

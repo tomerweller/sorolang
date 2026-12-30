@@ -80,7 +80,7 @@ Browse [all examples](examples/) and [source packages](packages/). Use `use "ste
 <!-- benchmarks -->
 | Faster rebuilds | Smaller deployable WASM | Smaller core WASM | Fewer CPU instructions | Fewer source lines |
 | ---: | ---: | ---: | ---: | ---: |
-| **131×** | **27.3%** | **45.4%** | **28.9%** | **64.3%** |
+| **159×** | **27.4%** | **43.9%** | **29.1%** | **64.3%** |
 
 Medians vs. the Soroban Rust SDK: [warm CLI rebuilds after an export rename](conformance/README.md#contract-build-times) on 5 Stellar examples, WASM and source sizes for 100 cases with matching export names, and modeled CPU for 4,082 paired calls.
 Core counts the header and all standard sections, excluding custom sections. Only the complete WASM is for deployment. Soro has a larger core in [0 of 100 cases](conformance/SIZES.md).
@@ -101,7 +101,7 @@ Omit `--quick` to add randomized histories, Certora proofs and baseline comparis
 
 - External imports use local source files under `packages/` or beside the importing file. Recoverable calls (`try call`) support void and selected scalar results. Read-only analysis is conservative.
 - Validation of nested values at the contract boundary is partial. See the [correctness evidence](correctness/README.md) for what the tests cover.
-- Certora Prover 8.22.0-soro.3 checks compiled instructions in a verification bundle with full-width `i128` inputs and ordered authorization, event, call and upgrade traces. Test external contracts, credentials and ledger expiry on the host. See [host assumptions](https://tomerweller.com/sorolang/verification/host/) and [results for the published revision](https://tomerweller.com/sorolang/verification/status/).
+- Certora Prover 8.22.0-soro.4 checks compiled instructions in a verification bundle with full-width `i128` inputs and ordered authorization, event, call and upgrade traces. Test external contracts, credentials and ledger expiry on the host. See [host assumptions](https://tomerweller.com/sorolang/verification/host/) and [results for the published revision](https://tomerweller.com/sorolang/verification/status/).
 
 ## Working on Soro
 

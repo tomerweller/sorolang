@@ -22,10 +22,10 @@ SDK 30 WASM SHA-256:
 
 | Root (zero-based) | Log, public inputs, offset | Original | SDK 30 | Soro |
 | --- | --- | ---: | ---: | ---: |
-| 23 | 27, 0, 1 | 100832024 | 100832194 | 64937368 |
-| 28 | 28, 0, 1 | 102619367 | 102619537 | 65870780 |
-| 33 | 28, 0, 268435456 | 102641339 | 102641509 | 65870780 |
-| 38 | 28, 128, 1 | 100626939 | 100627109 | 72849948 |
+| 23 | 27, 0, 1 | 100832024 | 100832194 | 64932800 |
+| 28 | 28, 0, 1 | 102619367 | 102619537 | 65866184 |
+| 33 | 28, 0, 268435456 | 102641339 | 102641509 | 65866184 |
+| 38 | 28, 128, 1 | 100626939 | 100627109 | 72844328 |
 
 In each row both Rust calls fail with `Budget/ExceededLimit`, exhausting
 CPU alone. Their diagnostics identify `bn254_multi_pairing_check` in the
@@ -44,10 +44,10 @@ Revision `f512c202db5cadf564e79cb07319aea43f3aac8b`, SDK 30 WASM SHA-256:
 
 | Call (one-based) | Log, public inputs, offset | Original | SDK 30 | Soro |
 | --- | --- | ---: | ---: | ---: |
-| 15 | 27, 0, 1 | 100694399 | 100694382 | 64556935 |
-| 19 | 28, 0, 1 | 102481742 | 102481725 | 65490347 |
-| 23 | 28, 0, 268435456 | 102503714 | 102503697 | 65490347 |
-| 27 | 28, 128, 1 | 100489314 | 100489297 | 72469515 |
+| 15 | 27, 0, 1 | 100694399 | 100694382 | 64553575 |
+| 19 | 28, 0, 1 | 102481742 | 102481725 | 65486959 |
+| 23 | 28, 0, 268435456 | 102503714 | 102503697 | 65486959 |
+| 27 | 28, 128, 1 | 100489314 | 100489297 | 72465103 |
 
 Both Rust builds fail each call with `Budget/ExceededLimit` (CPU only).
 Soro fails with `Contract(4)` within budget. Each rejection rolls back
@@ -99,16 +99,16 @@ For diagnosis only, a local copy of host 30.0.1 logged
 `budget.get_mem_bytes_net()` alongside `invocation_resources.mem_bytes`
 in `snapshot_current_resources`. Running `oz_token_auditor_integration`
 produced byte-identical journals to the stock run: `calls.jsonl` SHA-256
-`be5f4a9762c1b631df7e879f9bb589eee424b11d6eb177a48ce8db82a02af707`,
+`28a1af254ba626b89ae4e5d9ebc3cff46a3712562adaf3dc834bf99ffc3000bf`,
 `sdk30.jsonl` SHA-256
 `f811dfddaf429e011d0620234c97b4c854bfd5b28e5bc84b4ed5574e46f70738`.
 
 | Snapshot | SDK 30 live | SDK 30 peak | Soro live | Soro peak |
 | --- | ---: | ---: | ---: | ---: |
-| Verifier exit | 4336194 | 5450322 | 3220303 | 3285855 |
-| SAC entry | 4495139 | 5450322 | 3379248 | 3379248 |
-| SAC exit | 4525073 | 5450322 | 3409182 | 3409182 |
-| Root exit | 4526325 | 5450322 | 3410434 | 3410434 |
+| Verifier exit | 4336194 | 5450322 | 3219846 | 3285398 |
+| SAC entry | 4495139 | 5450322 | 3378791 | 3378791 |
+| SAC exit | 4525073 | 5450322 | 3408725 | 3408725 |
+| Root exit | 4526325 | 5450322 | 3409977 | 3409977 |
 
 The caller adds 158,945 live bytes on both paths between the verifier
 and the SAC. This already exceeds Soro's 65,552 bytes of headroom after

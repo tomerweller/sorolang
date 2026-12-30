@@ -1,6 +1,6 @@
 // Certora: 106/106 formal claims proven; 0 unresolved; 5 methods without proven postconditions.
 guarantees PausableToken {
-    // Soroban 30; Certora 8.22.0-soro.3; bitvectors; full i128 inputs and snapshots
+    // Soroban 30; Certora 8.22.0-soro.4; bitvectors; full i128 inputs and snapshots
     standard Core_v1
     policy token.burn_from_untracked when !paused() else EnforcedPause
     policy token.burn_untracked when !paused() else EnforcedPause
@@ -179,4 +179,4 @@ requirements { // Evidence collected separately from proofs.
     runtime transfer_from: ensures spends_live_allowance(from, spender, amount) // Fungible
     runtime unpause: ensures unchanged(token.grants) // inferred
 }
-// obligations: sha256:5401558388b03b1f3d15a0ae5c07b567e836b2971deb0a7de9fb617c11798299
+// obligations: sha256:3048d130a33adc25a6aa4f7ba03ad91907d1d904935e4403c0193fdec01b8af4

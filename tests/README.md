@@ -19,7 +19,7 @@ the upstream Rust repositories or a Stellar account. Use `cargo test --locked
 | `upstream` | Native `.test.soro` cases, including local suites, plus exact executed names for the [Stellar and OpenZeppelin inventories](../conformance/README.md#native-soro-tests) |
 | `conformance` | Soro scenarios by default; paired optimized Rust WASM with the [comparison setup](../conformance/README.md) |
 | `correctness` | Arithmetic, branching and independent translation checks by default. Opt in to signed authorization, [Blend](../examples/blend/), [AMM](../conformance/README.md#soroswap-and-aquarius) and [protocol](../conformance/README.md#reflector-and-soroban-governor) comparisons, plus [generated and differential checks](../correctness/README.md) |
-| `certora` | Bundle validation by default; opt-in Certora Prover 8.22.0-soro.3 proofs (`--ignored`) covering locked contracts, policies, bitvector tag primitives and negative controls |
+| `certora` | Bundle validation by default; opt-in Certora Prover 8.22.0-soro.4 proofs (`--ignored`) covering locked contracts, policies, bitvector tag primitives and negative controls |
 
 The paired invocation tests live in `soro-conformance`. Run them with
 `-p soro-conformance --lib` and `--ignored` after building the
@@ -45,20 +45,24 @@ Start with `cargo test --locked --workspace`. Add the relevant rows below from t
 
 ## Check the local prover environment
 
-Use Java 21, Certora Prover 8.22.0-soro.3, Z3 4.13.4, cvc5 1.5.0 and rustfilt
+Use Java 21, Certora Prover 8.22.0-soro.4, Z3 4.13.4, cvc5 1.5.0 and rustfilt
 0.2.1. See the [CI workflow](../.github/workflows/ci.yml) for the pinned
 downloads and SHA-256 checks. Put the JAR in `certora-tools/` and the three
 native executables in `certora-tools/bin/` as in CI.
 
-Download the [Soro fork](https://github.com/tomerweller/CertoraProver/releases/tag/8.22.0-soro.3)
-with `gh release download 8.22.0-soro.3 -R tomerweller/CertoraProver -p certora-prover-8.22.0-soro.3.jar -D certora-tools`.
+Download the [Soro fork](https://github.com/tomerweller/CertoraProver/releases/tag/8.22.0-soro.4)
+with `gh release download 8.22.0-soro.4 -R tomerweller/CertoraProver -p certora-prover-8.22.0-soro.4.jar -D certora-tools`.
 For the linked Swap control, use a Java 21 JDK, GNU `timeout` and put the fork's companion
-JAR beside the prover with `gh release download soroban-linked-5 -R tomerweller/CertoraProver -p soroban-linked-5.jar -D certora-tools`.
+JAR beside the prover with `gh release download soroban-linked-6 -R tomerweller/CertoraProver -p soroban-linked-6.jar -D certora-tools`.
 Run `cargo test --locked --test certora settlement::linked_swap -- --ignored --nocapture`
 to see host replays, release and mutant hashes, assertions and counterexamples.
 Set `SORO_LINKED_REPORT` to a file path for the JSON evidence that CI uploads
 as `linked-swap`. Both the bundled controls and the proof have a 90-second
 deadline per JVM, with a five-second grace period before forced termination.
+The bundled controls check result values on all three paths of each of six
+branch fixtures. The main prover control `prove_nested_if_results_and_refute_swapped_arms`
+checks all three results of a nested conditional and requires a counterexample
+when either condition is inverted.
 For the main prover, `SORO_CERTORA_WALL_SECS` limits the entire JVM run,
 including startup and report generation. The local default is 3,600 seconds.
 CI allows 1,500 seconds for each PausableToken bundle and 300 seconds for
@@ -85,7 +89,7 @@ proofs. Use the same shell for the checks in the table above.
 
 ```sh
 export PATH="$PWD/certora-tools/bin:${JAVA_HOME:?}/bin:${RUST_BIN:?}:/usr/bin:/bin"
-export SORO_CERTORA_JAR="$PWD/certora-tools/certora-prover-8.22.0-soro.3.jar"
+export SORO_CERTORA_JAR="$PWD/certora-tools/certora-prover-8.22.0-soro.4.jar"
 export LINKED_CHECKSUM="$PWD/tests/certora/linked.sha256"
 mkdir -p target
 export TMPDIR="$(mktemp -d "$PWD/target/prover.XXXXXXXX")"
@@ -100,7 +104,7 @@ probe() {
         sha256sum "$path"
         "$path" --version
     done
-    echo "2e1b48a010798d99f11dce939fec36764588e08b7ba31dadadbc4ee8de71cfe1  $SORO_CERTORA_JAR" | sha256sum -c
+    echo "8e686250de44327aa69e519b00b99c029f113bf4e5710b922d945efb8f154da7  $SORO_CERTORA_JAR" | sha256sum -c
     (cd "$(dirname "$SORO_CERTORA_JAR")" && sha256sum -c "$LINKED_CHECKSUM")
 }
 probe
@@ -145,7 +149,7 @@ review the affected postconditions, invariant steps and witnesses against
 the source and lock before changing the expected inventory.
 
 The CI controls job runs `tests/proof_ci.py controls` after building the CLI.
-It checks the names of all five host failure tests and 31 ignored Certora
+It checks the names of all five host failure tests and 32 ignored Certora
 tests against `CONTROLS`. The proof summary requires both lists of passes.
 The false Tallies postcondition must refute `__certora_method_increment`,
 leave all other verdicts unchanged and prevent the lock check. Both Tallies

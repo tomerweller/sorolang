@@ -104,7 +104,7 @@ and 40 MiB memory. Required WASM SHA-256:
 
 - Canonical: `554e956880a53e18635294cd46bef7f19c36d86eda61393567dd9fd95e338726`
 - Historical 0.1.0 control: `0640415b7665023de9b28c476ea6bd867b2a217e7244c1d114452325259b39bc`
-- Soro: `ad73127c8b278bc1064cff3f4511affbacb5c3fc006410442f384cc97b6ab42a`
+- Soro: `e2c6648e08178ae57016cc6b0238f520a0277d45fef6eaa0b6ded1941a6b2cfd`
 
 | Zero-based root ordinal | (log, public inputs, offset) | SHA-256 of stored key ‖ public inputs ‖ proof |
 | --- | --- | --- |
@@ -125,7 +125,7 @@ ledger, TTLs and code unchanged, with no authorizations or contract events.
 This decision covers no other circuit, deployment, inherited method,
 nested call or cost increase.
 Stock journal SHA-256:
-`ce006b7352035f78e2c56cae523266957642a1d8a465e24a1171cfee3eace490`.
+`252b2072efc707301ece46c3e5e372474bc95181122ee4bc7a23e6480067b655`.
 
 ## Decision of 17 December 2026: one SAC memory measurement
 
@@ -150,23 +150,23 @@ equal child-local allocation. Lower root costs cannot offset an increase.
 | Proof | `36831e08bda915dceb1f44dd9d687ba9013c3edc34b51f0e4e339f30a9fca999` |
 | Verifier argument XDR | `d282dc877f8559767d5af3890e080f83bb1b1a03c53318134949539010b1ef1b` |
 | SAC argument XDR | `fe14b3c6c3bc5e69da98752efdb77cdd3e9ae82dc44c2d50360e143e3881442f` |
-| Complete ordered role records (compact sorted JSON) | `d25df3001cc96e176aa2bb21fe869645e5b92e7a53beda51c028e662b3f2970c` |
-| Decision evidence digest | `e959d40cdd195e57a391598f2d8e640d72e783b6eba933e410aba8f30d98eb89` |
-| Evidence manifest digest | `fc9b9580f411107403affceb6dce48a53885c4eb8a544710c6765ec4830a3386` |
-| Reviewed graph journal | `be5f4a9762c1b631df7e879f9bb589eee424b11d6eb177a48ce8db82a02af707` |
-| Graph journal with the child decision recorded | `cc3ccef9721688be805cf58e87d9df059deff6a450904bf0ffccc7e1bbb1db09` |
+| Complete ordered role records (compact sorted JSON) | `6045e767863a67af6e4f2c56cffbec2c63d7035cade51831a5571612ed8ddabc` |
+| Reviewed graph journal | `28a1af254ba626b89ae4e5d9ebc3cff46a3712562adaf3dc834bf99ffc3000bf` |
+| Original decision evidence digest | `e959d40cdd195e57a391598f2d8e640d72e783b6eba933e410aba8f30d98eb89` |
+| Original evidence manifest digest | `fc9b9580f411107403affceb6dce48a53885c4eb8a544710c6765ec4830a3386` |
+| Original graph journal with the child decision recorded | `cc3ccef9721688be805cf58e87d9df059deff6a450904bf0ffccc7e1bbb1db09` |
 
-The protocol 30 registry differs from the previous Soro module
+At the protocol 30 migration the registry differed from the previous Soro module
 `5ab612ad3087113b0404b001ba92095b65ac23fcf4d188d8b201f71724d8c37e`
 only in `contractenvmetav0`. Substituting the prior module and its hash
-in the physical ledger entries and recomputing their digests reproduces
+in the physical ledger entries and recomputing their digests reproduced
 the prior ordered role digest
 `8fdd5b2109af9fc4f58688760d127c9912c97a78cb1bc4c564748adb0794e5ac`.
-All invocation counters and effects are unchanged.
+That migration left all invocation counters and effects unchanged.
 
 Require successful `Void` transfer and root, unchanged expected signer
 tree, events, storage, TTLs and subsequent balances, and root peaks of
-5,444,903 / 5,450,373 / 3,410,434 bytes (historical / canonical / Soro).
+5,444,903 / 5,450,373 / 3,409,977 bytes (historical / canonical / Soro).
 Exact transfer vectors in [meter order](../src/test_runner/resources.rs):
 
 ```text
@@ -211,9 +211,9 @@ to earlier releases. The replaced pins are:
   fixed-shape validation compiler change of 23 December refreshed these pins
   and journals again, as did the single storage reads added to the shared
   modules that day. The user approved new pins for the example and package
-  simplifications of 24 December. The current pins include record key
-  validation and proof-visible storage reads. Both registry journals retain
-  the same measured costs, including every component of the SAC transfer.
+  simplifications of 24 December. Record key validation and proof-visible
+  storage reads left both registry journals' measured costs unchanged,
+  including every component of the SAC transfer.
 - The standalone UltraHonk module: 97 `EXACT` and four `APPROVED_DIFFERENCE`.
 - The `account` module: 11 `EXACT` and 14 `APPROVED_DIFFERENCE`.
 - The `alloc` module: 222 `EXACT` and 21 `APPROVED_DIFFERENCE`. The user
@@ -222,8 +222,8 @@ to earlier releases. The replaced pins are:
 
 These totals match the earlier decisions, as do the registry's 1,123 `EXACT`
 and five `APPROVED_DIFFERENCE`. In the approved SAC memory case the measured
-excess is still 29,934 bytes; Soro's root peak, recorded in the same evidence,
-has fallen from 3,607,663 to 3,410,434 bytes.
+excess stayed at 29,934 bytes as Soro's root peak fell from 3,607,663 to
+3,410,434 bytes.
 
 ## Decision of 23 December 2026: later Privacy Pools deposits
 
@@ -269,12 +269,12 @@ requires matching observations, including rollback, before reporting an
 
 - Privacy Pools, `local::later deposits fit the stock budget`, ordinal 2:
   both Rust releases exhaust CPU on the second deposit. SDK 30 uses
-  100,000,207 instructions. Soro uses 21,191,334 and returns index 1.
+  100,000,207 instructions. Soro uses 21,190,639 and returns index 1.
   The root, nonce and rollback checks from 23 December still apply.
 - Aquarius, `test_out_of_fuel`, ordinal 3: both Rust releases exhaust CPU
   under stock limits. At the higher diagnostic limit SDK 30 uses
   153,121,697 instructions and returns `[345242385178]`, the same value
-  Soro returns under stock limits. This decision does not cover
+  Soro returns in 96,859,404 instructions under stock limits. This decision does not cover
   `init_admin` or any increase in rent.
 
 The [verifier review](verifier-sdk30.md) records the four approved depth
@@ -285,6 +285,23 @@ separately approved the SDK 30 peak-memory difference only for
 the complete pinned graph journals, vectors and root peaks in that review.
 The parent has no exception. Governor CPU and Aquarius rent remain subject
 to all limits.
+
+## Review of 30 December 2026: native WASM results
+
+The user approved new Soro hashes and measurements for the 14 account
+safeguards, the four depth cases on each verifier interface, `get_liquidity`,
+the second `deposit` and the one SAC transfer above. The inputs, expected
+results, Rust pins and cost limits are unchanged. The [account](security.py),
+[verifiers](pins.json), [calculator](paired-soro.txt) and
+[Privacy Pools](status.json) checks bind those decisions to the new modules.
+
+Restoring the previous Soro executable, its ledger references and ordering,
+and the previous CPU, memory and fee counters reproduced both registry
+journals from [the prior revision](https://github.com/tomerweller/sorolang/tree/545754e552b574d0fac8355ed33612745facdbef)
+byte for byte. Every changed counter decreased. Both SDK 30 journals were
+byte-identical across revisions. Soro's root peak fell from 3,410,434 to
+3,409,977 bytes; the two [transfer vectors](verifier-sdk30.md#reviewed-registry-transfer)
+are unchanged.
 
 ## Required evidence
 

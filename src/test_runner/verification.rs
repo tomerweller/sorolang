@@ -75,7 +75,7 @@ Quick compares an existing .audit.lock. Default and deep also compare .spec.lock
 Proofs use full-width i128 by default. --bounded-i128 limits symbolic inputs
 and storage reads to [-2^48, 2^48]. The selected domain is recorded in locks.
 For proofs, install Java 21, z3, cvc5 and rustfilt. Set SORO_CERTORA_JAR to
-the Certora Prover 8.22.0-soro.3 JAR or put certora-prover-8.22.0-soro.3.jar in target/.
+the Certora Prover 8.22.0-soro.4 JAR or put certora-prover-8.22.0-soro.4.jar in target/.
 See soro --help model for symbolic coverage limits.
 
 Host verdicts: {}, {}, {}

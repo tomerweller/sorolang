@@ -1,18 +1,18 @@
 # Formal verification with Certora Prover
 
-Soro verifies compiled Soroban WebAssembly directly using Certora Prover 8.22.0-soro.3
+Soro verifies compiled Soroban WebAssembly directly using Certora Prover 8.22.0-soro.4
 (Sunbeam Soroban backend, `-smt_useBV`). Ordinary `soro build`, `soro test` and
 `soro verify --quick` runs require no proof tools.
 
 ## Quick workflow
 
 From the repository root, with Java 21, `z3`, `cvc5` and `rustfilt` on `PATH` and
-`SORO_CERTORA_JAR` pointing to `certora-prover-8.22.0-soro.3.jar`:
+`SORO_CERTORA_JAR` pointing to `certora-prover-8.22.0-soro.4.jar`:
 
 ```sh
 cargo build --locked
 export PATH="$PWD/target/debug:$PATH"
-export SORO_CERTORA_JAR="$PWD/target/certora-prover-8.22.0-soro.3.jar"
+export SORO_CERTORA_JAR="$PWD/target/certora-prover-8.22.0-soro.4.jar"
 soro verify examples/tallies/tallies.soro
 soro verify examples/tallies/tallies.soro --infer
 soro verify examples/tallies/tallies.soro --lock
@@ -90,7 +90,7 @@ not identify an authorization failure.
    [lock comparison](../src/test_runner/verification.rs).** Full-width `i128` is the default.
    `--bounded-i128` selects the smaller input and snapshot domain recorded
    in the lock. Only that mode can use the immediate-only sum optimization.
-   The runner launches `java -Dcvt.soroban.wholeQuery=true -jar certora-prover-8.22.0-soro.3.jar <bundle.wasm> -smt_useBV -multiAssertCheck -loopIter 4 -t 45 -rule <rules>`
+   The runner launches `java -Dcvt.soroban.wholeQuery=true -jar certora-prover-8.22.0-soro.4.jar <bundle.wasm> -smt_useBV -multiAssertCheck -loopIter 4 -t 45 -rule <rules>`
    in an isolated temporary directory. For bundles with full-width `i128` and invariant rules,
    the CLI enables `-Dcvt.soroban.scalarDefs=true` and replaces `-t 45`
    with `-t 150 -lowTimeout 150 -smt_BVSolvers z3:def -smt_overrideSolvers true`.
@@ -453,7 +453,7 @@ and ordered authorization requests. Three CI controls exercise the
 contract boundary. Their results are separate from the single-module lock.
 
 * `settlement::linked_swap` deploys the compiled Swap and two instances of
-  compiled PausableToken in one [linked verifier](https://github.com/tomerweller/CertoraProver/blob/soroban-linked-5/linked/README.md).
+  compiled PausableToken in one [linked verifier](https://github.com/tomerweller/CertoraProver/blob/soroban-linked-6/linked/README.md).
   The Rust test pins both JARs, compiles the modules and passes their original
   bytes to [the rule](../tests/certora/LinkedSwap.java). The companion uses
   the prover's Chicory parser and checks bitvector paths directly with Z3.

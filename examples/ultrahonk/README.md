@@ -36,7 +36,7 @@ Its committed `circuits/*/fixtures` use Noir 1.0.0-beta.9 and Barretenberg
 `./circuits/scripts/build_all.sh` and compare against the committed files.
 
 All four `inventory` records must match the pinned SHA-256 digests and
-byte counts: Soro **14,677 full / 13,463 core** and Nethermind **22,320
+byte counts: Soro **14,495 full / 13,281 core** and Nethermind **22,320
 full / 20,871 core**. For these two modules, `wasm-tools objdump` shows
 that all custom sections follow the data section, so its end offset gives
 the core size. Neither Soro count may exceed the reference.
@@ -70,10 +70,10 @@ these four pinned calls can receive `APPROVED_DIFFERENCE`:
 
 | Depth | Caller inputs | Offset | Soro CPU | Nethermind CPU |
 |---:|---:|---:|---:|---:|
-| 27 | 0 | 1 | 64,556,935 | 100,694,399 |
-| 28 | 0 | 1 | 65,490,347 | 102,481,742 |
-| 28 | 0 | 268,435,456 | 65,490,347 | 102,503,714 |
-| 28 | 128 | 1 | 72,469,515 | 100,489,314 |
+| 27 | 0 | 1 | 64,553,575 | 100,694,399 |
+| 28 | 0 | 1 | 65,486,959 | 102,481,742 |
+| 28 | 0 | 268,435,456 | 65,486,959 | 102,503,714 |
+| 28 | 128 | 1 | 72,465,103 | 100,489,314 |
 
 CI retains `target/ultrahonk/*.jsonl` as `ultrahonk-costs`. Each suite writes
 a fresh version 1 JSONL file, starting with its `inventory` and ending with

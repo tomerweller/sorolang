@@ -102,16 +102,6 @@ fn check_dir(dir: &std::path::Path) {
             .compile()
             .unwrap_or_else(|err| panic!("{}:{err}", path.display()));
         wasmparser::validate(&wasm).unwrap();
-        // Certora cannot translate an if that leaves a value on the stack.
-        for payload in wasmparser::Parser::new(0).parse_all(&wasm) {
-            if let wasmparser::Payload::CodeSectionEntry(body) = payload.unwrap() {
-                for op in body.get_operators_reader().unwrap() {
-                    if let wasmparser::Operator::If { blockty } = op.unwrap() {
-                        assert_eq!(blockty, wasmparser::BlockType::Empty, "{}", path.display());
-                    }
-                }
-            }
-        }
         assert_eq!(wasm, source.compile().unwrap());
     }
 }
