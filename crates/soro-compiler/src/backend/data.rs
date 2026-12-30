@@ -193,9 +193,7 @@ impl Lower<'_> {
     // produce a different record, so only cache required or optional reads.
     pub(super) fn cache_read(&mut self, value: &Expr, source: u32) {
         use crate::ir::{Kind, Op};
-        if !self.choices.cache_reads
-            || !matches!(value.kind, Kind::Require(_) | Kind::Builtin(Op::Optional))
-        {
+        if !matches!(value.kind, Kind::Require(_) | Kind::Builtin(Op::Optional)) {
             return;
         }
         let Some(fields) = self.contract.record(&value.args[0].storage().1.ty) else {
@@ -302,32 +300,12 @@ impl Lower<'_> {
         } else {
             "sparse_map_unpack_to_linear_memory"
         });
-        // A stored value may be unpacked again through a local or a parameter.
-        // Keep every validation of the same shape visible to the prover.
-        let read_back = !self.choices.cache_reads
-            && self.contract.storage.values().any(|s| s.ty == *record)
-            && self.flat_required(fields);
         // Nested validators share scratch memory. Read all siblings
         // onto the WASM stack before calling any of them.
-        if !read_back {
-            for i in (0..sorted.len()).rev() {
-                self.scratch_field(i);
-            }
+        for i in (0..sorted.len()).rev() {
+            self.scratch_field(i);
         }
         for (field, ty) in sorted {
-            if read_back {
-                // Even a presence check on scratch would let a previous
-                // write of void hide this path from the prover.
-                let key = self.slot();
-                self.push(I::LocalGet(source));
-                self.symbol(field);
-                self.push(I::LocalTee(key));
-                self.host("map_has");
-                self.push(I::I64Eqz);
-                self.trap_if();
-                self.seq([I::LocalGet(source), I::LocalGet(key)]);
-                self.host("map_get");
-            }
             if matches!(ty, Type::Fixed(_)) {
                 // Reject a missing field before bytes_len raises its own error.
                 let value = self.slot();

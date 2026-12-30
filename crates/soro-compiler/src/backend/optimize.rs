@@ -545,7 +545,7 @@ fn splice(out: &mut Vec<Op>, callee: &Body, base: u32, in_loop: bool) {
     }
 }
 
-fn ends_unreachable(ops: &[Op]) -> bool {
+pub(super) fn ends_unreachable(ops: &[Op]) -> bool {
     matches!(
         ops.last(),
         Some(Op::Wasm(I::Unreachable | I::Return | I::Br(_)))

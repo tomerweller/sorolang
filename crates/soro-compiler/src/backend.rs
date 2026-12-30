@@ -731,7 +731,7 @@ impl Lower<'_> {
         self.push(I::End);
         optimize::Body {
             arity,
-            ops: join_results(self.ops, &mut self.slots),
+            ops: self.ops,
             slots: self.slots,
             cold: !self.hot,
         }
@@ -790,7 +790,7 @@ pub(crate) fn pinned(c: &Contract) -> Vec<usize> {
 /// Materialize structured if results in fresh locals before the join. This is
 /// ordinary stack lowering: neither arm nor its trapping behavior changes.
 /// Certora 8.22.0 cannot translate the equivalent value-returning if form.
-fn join_results(ops: Vec<Op>, slots: &mut u32) -> Vec<Op> {
+fn join_results(ops: impl ExactSizeIterator<Item = Op>, slots: &mut u32) -> Vec<Op> {
     let mut out = Vec::with_capacity(ops.len());
     let mut frames: Vec<Option<(u32, bool)>> = vec![];
     let mut pool = vec![];
@@ -814,10 +814,7 @@ fn join_results(ops: Vec<Op>, slots: &mut u32) -> Vec<Op> {
             }
             Op::Wasm(I::Else) => {
                 if let Some(Some((local, narrow))) = frames.last()
-                    && !matches!(
-                        out.last(),
-                        Some(Op::Wasm(I::Unreachable | I::Return | I::Br(_)))
-                    )
+                    && !optimize::ends_unreachable(&out)
                 {
                     if *narrow {
                         out.push(Op::Wasm(I::I64ExtendI32U));
@@ -829,10 +826,7 @@ fn join_results(ops: Vec<Op>, slots: &mut u32) -> Vec<Op> {
             Op::Wasm(I::End) => {
                 if let Some((local, narrow)) = frames.pop().flatten() {
                     depth -= 1;
-                    if !matches!(
-                        out.last(),
-                        Some(Op::Wasm(I::Unreachable | I::Return | I::Br(_)))
-                    ) {
+                    if !optimize::ends_unreachable(&out) {
                         if narrow {
                             out.push(Op::Wasm(I::I64ExtendI32U));
                         }
@@ -868,7 +862,6 @@ pub fn emit(ir: &crate::ir::Typed) -> Result<Vec<u8>> {
     let mut choices = Choices {
         narrow: false,
         bulk_records: plan.record_params && !declared.local_records.is_empty(),
-        cache_reads: false,
     };
     let (mut best, mut cost) = settle(declared, &plan, choices, u64::MAX).unwrap();
     let mut contract = declared;
@@ -903,9 +896,6 @@ struct Choices {
     narrow: bool,
     /// Unpack record parameters at entry and reuse their fields.
     bulk_records: bool,
-    /// Reuse the fields that validation unpacked to scratch instead of reading
-    /// them back from the host. Tried only for contracts that search vectors.
-    cache_reads: bool,
 }
 
 /// Build aggregates in linear memory or in steps, whichever is cheaper. Try
@@ -928,36 +918,25 @@ fn settle(c: &Contract, plan: &Plan, choices: Choices, limit: u64) -> Option<(Ve
 fn arrange(
     c: &Contract,
     plan: &Plan,
-    mut choices: Choices,
+    choices: Choices,
     bulk: bool,
-    mut limit: u64,
+    limit: u64,
 ) -> Option<(Vec<u8>, u64)> {
     let mut layout = Memory::default();
-    let mut best = None;
     loop {
         // Addresses depend on how much scratch lowering needs. Its size only
         // depends on the program, so the second pass at each setting agrees.
         match emit_module(c, plan, bulk, choices, layout, limit) {
-            Emitted::Module(module, cost, searches_vectors) => {
-                best = Some((module, cost));
-                if choices.cache_reads
-                    || !searches_vectors
-                    || !c.storage.values().any(|s| c.record(&s.ty).is_some())
-                {
-                    return best;
-                }
-                choices.cache_reads = true;
-                limit = cost.saturating_sub(1);
-            }
-            Emitted::TooCostly => return best,
+            Emitted::Module(module, cost) => return Some((module, cost)),
+            Emitted::TooCostly => return None,
             Emitted::Needs(memory) => layout = memory,
         }
     }
 }
 
 enum Emitted {
-    /// The module, its cost and whether it searches vectors.
-    Module(Vec<u8>, u64, bool),
+    /// The module and its cost.
+    Module(Vec<u8>, u64),
     /// Costs more than the limit.
     TooCostly,
     /// Assumed the wrong layout; needs this one.
@@ -1219,7 +1198,8 @@ fn emit_module(
                 op => resolved.push(op),
             }
         }
-        std::mem::swap(&mut body.ops, &mut resolved);
+        // Single-use aggregates are only visible once spliced in.
+        body.ops = join_results(resolved.drain(..), &mut body.slots);
     }
     let mut program = optimize::Program {
         bodies,
@@ -1367,6 +1347,5 @@ fn emit_module(
         name: "contractspecv0".into(),
         data: plan.specs.as_slice().into(),
     });
-    let searches_vectors = ids.contains_key("vec_first_index_of");
-    Emitted::Module(module.finish(), cost, searches_vectors)
+    Emitted::Module(module.finish(), cost)
 }

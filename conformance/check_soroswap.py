@@ -14,7 +14,7 @@ from upstream import PINS, ROOT
 
 PAIR = "soroswap_pair"
 # The router round trip and paired factory use the same Soro pair.
-TRADE_PAIR = "6654dfb4f4079d3e15c0542e83fe0dc67cf5cf76d3509042d204d22dc87e30a3"
+TRADE_PAIR = "764c3087146d01187b7730695bf05cc7fb241880d58b45bfaa666245f78a84db"
 CREATE = 'PAIRED soroswap_factory "create pair in reverse order" #2 create_pair'
 # SDK 30 releases and original linker probes at 2adfed2e30cdc37a9d783509be3f89c84b7a1186.
 # See soroswap-sdk30.md. Never derive this pin at run time.

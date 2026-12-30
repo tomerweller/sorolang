@@ -618,21 +618,11 @@ fn stored_record_fields_survive_scratch_reuse_and_optional_reads() {
             return if a.enabled { result.total } else { 0 }
         }
     }"#;
-    let search = contract.replace(
-        "pub view fn combined",
-        "pub fn has(xs: [u32]) -> bool { return 1 in xs } pub view fn combined",
-    );
-    let unused = search.replace("pub fn has", "fn has");
-    for src in [contract, &unused] {
-        let names = imports(&compile(src).unwrap());
-        assert!(names.contains(&"sparse_map_unpack_to_linear_memory"));
-        assert!(names.contains(&"map_get"));
-        assert!(!names.contains(&"vec_first_index_of"));
-    }
-    let names = imports(&compile(&search).unwrap());
-    assert!(names.contains(&"vec_first_index_of"));
+    // Validation already unpacked the fields, so nothing reads them again.
+    let names = imports(&compile(contract).unwrap());
+    assert!(names.contains(&"sparse_map_unpack_to_linear_memory"));
     assert!(!names.contains(&"map_get"));
-    assert!(crate::emit_certora(&search).is_ok());
+    assert!(crate::emit_certora(contract).is_ok());
     let test = r#"
     test "stored projections" {
         let invalid = env::xdr("000000020000000100000006")
@@ -649,9 +639,7 @@ fn stored_record_fields_survive_scratch_reuse_and_optional_reads() {
         store('Persistent', 'right', ['requested_count': 8, 'enabled': true, [1]: 2])
         assert env::fails(combined()) == unexpected
     }"#;
-    for src in [contract, &search] {
-        assert_eq!(crate::run_tests(&format!("{src}{test}")).unwrap(), 1);
-    }
+    assert_eq!(crate::run_tests(&format!("{contract}{test}")).unwrap(), 1);
 }
 
 #[test]

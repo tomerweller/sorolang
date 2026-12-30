@@ -219,7 +219,10 @@ the explicit `[500, 100, 15000]` in the Stellar `ttl` tests and PageBook's
 `admin_caps_authorization_and_ttl` scenario. Six Soro fixtures changed
 executable hashes: the atomic swap, multisig account and factory, Aquarius
 pool, Governor voting token and Reflector Beam. Their new hashes are included
-wherever the SDK uses those fixtures. The reader lists the expected and
+wherever the SDK uses those fixtures. A compiler change that alters a
+fixture's hash also moves its entry in the ledger snapshots. Before updating
+the digest, restore the old hashes and entry order in the new observations
+and check that they reproduce the old pin. The reader lists the expected and
 observed digest for every changed group and profile. Review the expanded
 observations against the earlier run and the test source before changing
 a pin. Report generation leaves these digests untouched.
@@ -710,7 +713,7 @@ and all 16 resource fields for every operation in each inventory. The
 [frozen limits](soroswap-limits.json) are the field-by-field [SDK 30 minima](soroswap-sdk30.md) at
 `2adfed2e30cdc37a9d783509be3f89c84b7a1186` with source-account deployments
 and protocol-30 pair fixture SHA-256
-`6654dfb4f4079d3e15c0542e83fe0dc67cf5cf76d3509042d204d22dc87e30a3`.
+`764c3087146d01187b7730695bf05cc7fb241880d58b45bfaa666245f78a84db`.
 The [CI verifier](check_soroswap.py) checks the limits file's SHA-256
 before reading any ceilings. The three inventories must agree on the full
 host observations for every deployment, method and linker probe.
