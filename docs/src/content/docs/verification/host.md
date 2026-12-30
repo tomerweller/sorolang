@@ -2,10 +2,10 @@
 title: Host assumptions and verification scope
 sidebar:
   label: Host assumptions
-description: Understand what Certora Prover 8.22.0 models directly on Soroban WASM and which claims remain host-checked or unmodeled.
+description: Understand what the pinned Certora Prover models directly on Soroban WASM and which claims remain host-checked or unmodeled.
 ---
 
-Soro checks the compiled contract instructions in a verification bundle with Certora Prover 8.22.0-soro.3 (Sunbeam Soroban backend, `-smt_useBV`). Inspect the generated assumptions and any skipped claims for a contract with:
+Soro checks the compiled contract instructions in a verification bundle with Certora Prover 8.22.0-soro.4 (Sunbeam Soroban backend, `-smt_useBV`). Inspect the generated assumptions and any skipped claims for a contract with:
 
 ```sh
 soro emit-certora examples/swap/swap.soro --out target/swap.certora.wasm
@@ -14,6 +14,8 @@ soro emit-certora examples/swap/swap.soro --out target/swap.certora.wasm
 ## Preservation of compiled WASM
 
 `soro emit-certora` relocates function indices to accommodate verification imports and checks the decoded sections and original instructions after relocation. The verification artifact has different bytes from the release. This structural check does not establish equivalence between the symbolic host and a live ledger.
+
+Certora and the linked verifier handle `if`, `block` and `loop` with a single `i32` or `i64` result. Soro uses these instructions for conditional expressions and inlined returns. A branch out of a block keeps its result and discards intermediate operands. A branch back to a loop restarts it without a result. A `br_if` that falls through keeps the branch value on the stack. The linked verifier requires `i64` Soroban values at contract and host boundaries.
 
 ## What Certora 8.22.0 proves
 
@@ -108,8 +110,8 @@ Run `soro --help model` for the first two columns. Import presence alone does no
 | `get_address_from_muxed_address / get_id_from_muxed_address` | stable projections with symbolic address and ID | Use a known address and ID in a host test. |
 | `on_failure rollback` | host-only; traps abort symbolic execution | The host compares contract data, TTL and target code after failures. |
 
-The fork's [protocol 30 inventory](https://github.com/tomerweller/CertoraProver/blob/8.22.0-soro.3/soroban-coverage.tsv) classifies all 202 imports. The [model notes](https://github.com/tomerweller/CertoraProver/blob/8.22.0-soro.3/SOROBAN.md) describe structural digests, request traces and the transfer journal.
+The fork's [protocol 30 inventory](https://github.com/tomerweller/CertoraProver/blob/8.22.0-soro.4/soroban-coverage.tsv) classifies all 202 imports. The [model notes](https://github.com/tomerweller/CertoraProver/blob/8.22.0-soro.4/SOROBAN.md) describe structural digests, request traces and the transfer journal.
 
-The separate [linked verifier](https://github.com/tomerweller/CertoraProver/blob/soroban-linked-5/linked/README.md) runs compiled callees for fixed deployments. The Swap control uses two unpaused token instances and authorized senders. Its rollback checks cover storage, modeled lifetimes and events. Five protocol 30 host cases run the same compiled modules through their constructors and check settlement and rollback. This does not establish network code identity, validate credentials, or cover reentrant calls.
+The separate [linked verifier](https://github.com/tomerweller/CertoraProver/blob/soroban-linked-6/linked/README.md) runs compiled callees for fixed deployments. The Swap control uses two unpaused token instances and authorized senders. Its rollback checks cover storage, modeled lifetimes and events. Five protocol 30 host cases run the same compiled modules through their constructors and check settlement and rollback. This does not establish network code identity, validate credentials, or cover reentrant calls.
 
 See [verification status](/verification/status/) and [verification specification](https://github.com/tomerweller/sorolang/blob/main/spec/verification.md) for details.

@@ -70,7 +70,7 @@ const SMALL_I128_BOUND: i64 = 1i64 << 48;
 pub fn lock_metadata() -> guarantees::BackendMeta {
     guarantees::BackendMeta {
         name: "Certora",
-        assumptions: "8.22.0-soro.3; bitvectors; full i128 inputs and snapshots",
+        assumptions: "8.22.0-soro.4; bitvectors; full i128 inputs and snapshots",
     }
 }
 /// Rule-only static symbol bytes near the top of linear memory page 0.
@@ -170,7 +170,7 @@ impl Bundle {
         let mut meta = lock_metadata();
         if self.bounded_i128 {
             meta.assumptions =
-                "8.22.0-soro.3; bitvectors; i128 inputs and snapshots in [-2^48, 2^48]";
+                "8.22.0-soro.4; bitvectors; i128 inputs and snapshots in [-2^48, 2^48]";
         }
         meta
     }

@@ -101,7 +101,7 @@ Omit `--quick` to add randomized histories, Certora proofs and baseline comparis
 
 - External imports use local source files under `packages/` or beside the importing file. Recoverable calls (`try call`) support void and selected scalar results. Read-only analysis is conservative.
 - Validation of nested values at the contract boundary is partial. See the [correctness evidence](correctness/README.md) for what the tests cover.
-- Certora Prover 8.22.0-soro.3 checks compiled instructions in a verification bundle with full-width `i128` inputs and ordered authorization, event, call and upgrade traces. Test external contracts, credentials and ledger expiry on the host. See [host assumptions](https://tomerweller.com/sorolang/verification/host/) and [results for the published revision](https://tomerweller.com/sorolang/verification/status/).
+- Certora Prover 8.22.0-soro.4 checks compiled instructions in a verification bundle with full-width `i128` inputs and ordered authorization, event, call and upgrade traces. Test external contracts, credentials and ledger expiry on the host. See [host assumptions](https://tomerweller.com/sorolang/verification/host/) and [results for the published revision](https://tomerweller.com/sorolang/verification/status/).
 
 ## Working on Soro
 
