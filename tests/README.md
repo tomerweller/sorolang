@@ -40,7 +40,7 @@ Start with `cargo test --locked --workspace`. Add the relevant rows below from t
 | Syntax, diagnostics, built-ins, test helpers or reference examples | `npm --prefix docs run check` ([Node setup](../docs/README.md)) |
 | Reference pages, links or layout | After the example checks, `npm --prefix docs run build` |
 | Checked IR, guarantees or Certora rule emission | After the [prover preflight](#check-the-local-prover-environment), run `cargo test --locked --test certora -- --ignored` |
-| WASM lowering, host behavior or benchmark inputs | [Differential and mutation checks](../correctness/README.md#reproduce) and [benchmark refresh](../conformance/README.md#refresh-the-comparison) |
+| WASM lowering, host behavior or benchmark inputs | `python3 -m unittest discover -s tests -p 'test_*_ci.py'` for the compiler mutation sites, then [Differential and mutation checks](../correctness/README.md#reproduce) and [benchmark refresh](../conformance/README.md#refresh-the-comparison) |
 | Soroswap, Aquarius, Reflector or Governor contracts and packages | [AMM comparisons](../conformance/README.md#soroswap-and-aquarius) or [protocol comparisons and replay](../conformance/README.md#reflector-and-soroban-governor) |
 
 ## Check the local prover environment

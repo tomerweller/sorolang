@@ -547,7 +547,7 @@ fn validate_artifacts(p: &Program, o: &Options, hash: [u8; 32]) -> Result<Artifa
                 len: 16 * 1024 * 1024,
             },
         )
-        .map_err(err)?;
+        .map_err(|e| format!("{}: {e}", snapshot.path.display()))?;
         let LedgerEntryData::ContractData(data) = entry.data else {
             return Err("expected contract data ledger entry".into());
         };
@@ -707,7 +707,7 @@ fn read_reference(file: &Path) -> Result<Vec<u8>> {
     let wasm = read_file(file)?;
     wasmparser::Validator::new()
         .validate_all(&wasm)
-        .map_err(err)?;
+        .map_err(|e| format!("{}: {e}", file.display()))?;
     Ok(wasm)
 }
 

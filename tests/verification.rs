@@ -152,12 +152,7 @@ fn quick_checks_authorized_accounts_even_with_interfaces() {
     );
     let reference = candidate.replace(&format!("a == address(\"{key}\")"), "false");
     let project = Project::new("authorized-account", &candidate);
-    fs::write(
-        project.0.join("ref.wasm"),
-        soro::compile(&reference).unwrap(),
-    )
-    .unwrap();
-    let report = project.check(&["--reference", "ref.wasm"], false);
+    let report = project.mismatch(&reference);
     assert!(
         first_error(&report).contains("Bool(true) vs Bool(false)"),
         "{report}"
@@ -3188,4 +3183,41 @@ fn compare_compiled_artifacts_and_snapshot_identity() {
     assert!(first_error(&report).contains("differential mismatch"));
     let err = p.replay(ID);
     assert!(err.contains("expected U32(1)"), "{err}");
+}
+
+#[test]
+fn unreadable_inputs_are_named_in_errors() {
+    let project = Project::new(
+        "unreadable-inputs",
+        &format!("{ID} test \"dependency\" {{ deploy(address(2), \"./peer.soro\"); assert true }}"),
+    );
+    fs::write(project.0.join("bad.wasm"), "text").unwrap();
+    for (file, reason) in [
+        ("missing.wasm", "No such file"),
+        ("bad.wasm", "magic header"),
+    ] {
+        let output = project.quick(&["--reference", file]);
+        let error = String::from_utf8(output.stderr).unwrap();
+        assert!(!output.status.success());
+        assert!(
+            error.contains(&format!("{file}: ")) && error.contains(reason),
+            "{error}"
+        );
+    }
+    let main = project.0.join("main.soro");
+    let peer = project.0.join("peer.soro");
+    for (contents, reason) in [
+        (None, "No such file"),
+        (Some(vec![0xff]), "invalid utf-8"),
+        (Some(vec![b' '; 8 * 1024 * 1024 + 1]), "exceeds"),
+    ] {
+        if let Some(bytes) = contents {
+            fs::write(&peer, bytes).unwrap();
+        }
+        let error = soro::run_test_file(&main).unwrap_err();
+        assert!(
+            error.contains(r#"dependency "./peer.soro""#) && error.contains(reason),
+            "{error}"
+        );
+    }
 }

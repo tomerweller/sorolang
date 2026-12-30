@@ -81,9 +81,9 @@ fn run() -> Result<(), String> {
         if args.next().is_some() {
             return Err(usage.into());
         }
-        fs::create_dir(&root).map_err(|e| e.to_string())?;
-        return fs::write(root.join("main.soro"), include_str!("template.soro"))
-            .map_err(|e| e.to_string());
+        return fs::create_dir(&root)
+            .and_then(|()| fs::write(root.join("main.soro"), include_str!("template.soro")))
+            .map_err(|e| format!("{}: {e}", root.display()));
     }
     let mut path = None;
     let mut write_lock = None;
