@@ -165,7 +165,7 @@ fn run() -> Result<(), String> {
         println!("{count} tests passed");
         return Ok(());
     }
-    let src = fs::read_to_string(&path).map_err(|e| e.to_string())?;
+    let src = fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
     let source = soro::Source::new(&src, path.parent().unwrap());
     if cmd == "fmt" {
         let text = source

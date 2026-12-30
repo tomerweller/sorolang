@@ -147,7 +147,7 @@ impl Lower<'_> {
             self.literal(s, "symbol_new_from_linear_memory");
         }
     }
-    fn key(&mut self, st: &Storage, args: &[Expr]) -> Result<()> {
+    fn key(&mut self, st: &Storage, args: &[Expr]) {
         let tag = match &st.key {
             StorageKey::Bare(_) => return self.expr(&args[0]),
             StorageKey::WrappedAddress => {
@@ -155,15 +155,15 @@ impl Lower<'_> {
             }
             StorageKey::String(text) => {
                 self.literal(text, "string_new_from_linear_memory");
-                return Ok(());
+                return;
             }
             StorageKey::U32(value) => {
                 self.push(I::I64Const((i64::from(*value) << 32) | 4));
-                return Ok(());
+                return;
             }
             StorageKey::ImplicitSymbol(s) | StorageKey::Symbol(s) => {
                 self.symbol(s);
-                return Ok(());
+                return;
             }
             StorageKey::Singleton(tag) | StorageKey::Tagged(tag) => tag,
         };
@@ -177,7 +177,6 @@ impl Lower<'_> {
                 return lower.expr(&args[i - 1]);
             }
             lower.symbol(tag);
-            Ok(())
         };
         match arity {
             1..=32 => self.aggregate(Conversion::Key(arity as u32), item),
@@ -225,20 +224,20 @@ impl Lower<'_> {
         condition: &Expr,
         result: Option<&Type>,
         has_else: bool,
-        mut arm: impl FnMut(&mut Self, bool) -> Result<()>,
-    ) -> Result<()> {
+        mut arm: impl FnMut(&mut Self, bool),
+    ) {
         use crate::ir::Kind;
-        self.expr(condition)?;
+        self.expr(condition);
         let ty = result.map_or(BlockType::Empty, |_| BlockType::Result(I64));
         self.seq([I::I32WrapI64, I::If(ty)]);
         let mut common = None;
-        arm(self, true)?;
+        arm(self, true);
         if condition.kind != Kind::Literal(Literal::Bool(false)) {
             self.join_arm(&mut common);
         }
         if has_else {
             self.push(I::Else);
-            arm(self, false)?;
+            arm(self, false);
             if condition.kind != Kind::Literal(Literal::Bool(true)) {
                 self.join_arm(&mut common);
             }
@@ -248,7 +247,6 @@ impl Lower<'_> {
         }
         self.push(I::End);
         self.resume(common, result.unwrap_or(&Type::Void));
-        Ok(())
     }
     fn seq<const N: usize>(&mut self, is: [I<'static>; N]) {
         for i in is {
@@ -344,11 +342,11 @@ impl Lower<'_> {
                 .zip(indices)
                 .all(|(a, b)| matches!(a.kind, Kind::Local(_)) && a.kind == b.kind)
     }
-    fn read_data(&mut self, e: &Expr, keep_key: bool) -> Result<u32> {
+    fn read_data(&mut self, e: &Expr, keep_key: bool) -> u32 {
         use crate::ir::Kind;
         let target = &e.args[0];
         let (_, st) = target.storage();
-        self.key(st, &target.args)?;
+        self.key(st, &target.args);
         let key = self.slot();
         self.seq([I::LocalTee(key), I::I64Const(st.class as i64)]);
         self.host("has_contract_data");
@@ -369,61 +367,56 @@ impl Lower<'_> {
         self.validate_argument(&st.ty);
         self.seq([I::LocalGet(value), I::Else]);
         match e.kind {
-            Kind::Default => self.expr(&e.args[1])?,
-            Kind::Require(ref failure) => self.fail(failure)?,
+            Kind::Default => self.expr(&e.args[1]),
+            Kind::Require(ref failure) => self.fail(failure),
             Kind::Builtin(crate::ir::Op::Optional) => self.push(I::I64Const(2)),
             _ => unreachable!(),
         }
         self.push(I::End);
-        Ok(key)
+        key
     }
-    fn expr(&mut self, e: &Expr) -> Result<()> {
+    fn expr(&mut self, e: &Expr) {
         use crate::ir::Kind;
         match e.kind {
             Kind::Literal(ref value) => self.constant(value),
-            Kind::Fail(ref failure) => return self.fail(failure),
+            Kind::Fail(ref failure) => self.fail(failure),
             Kind::Builtin(op) => {
-                self.builtin(op, e)?;
-                return Ok(());
+                self.builtin(op, e);
             }
-            Kind::Call(_) | Kind::TryCall(_) => return self.invoke(e, false),
+            Kind::Call(_) | Kind::TryCall(_) => self.invoke(e, false),
             Kind::Local(id) => {
                 self.push(I::LocalGet(self.locals[&id]));
-                return Ok(());
             }
             Kind::LocalCall(id) => {
                 for arg in &e.args {
-                    self.expr(arg)?;
+                    self.expr(arg);
                 }
                 self.ops.push(Op::LocalCall(id.0 as u32));
-                return Ok(());
             }
             Kind::Bytes(ref bytes) => self.byte_literal(crate::ir::Op::Hex, bytes),
             Kind::Callback(_) | Kind::Arm { .. } | Kind::Read { .. } => {
                 unreachable!("non-value operand")
             }
             Kind::Checked(op) if matches!(e.ty, Type::U64 | Type::I64) => {
-                self.expr(&e.args[0])?;
-                self.expr(&e.args[1])?;
+                self.expr(&e.args[0]);
+                self.expr(&e.args[1]);
                 self.ops
                     .push(Op::Convert(Conversion::Word64(op, e.ty == Type::I64)));
-                return Ok(());
             }
             Kind::Checked(op) if e.ty == Type::I256 => {
-                self.expr(&e.args[0])?;
-                self.expr(&e.args[1])?;
+                self.expr(&e.args[0]);
+                self.expr(&e.args[1]);
                 self.signed256(op);
-                return Ok(());
             }
             Kind::Checked(op) if matches!(e.ty, Type::U128 | Type::U256) => {
-                if e.ty == Type::U128 && self.pack_unsigned(e)? {
-                    return Ok(());
+                if e.ty == Type::U128 && self.pack_unsigned(e) {
+                    return;
                 }
                 if e.ty == Type::U128 {
                     return self.wide_op(e, op, false);
                 }
                 for arg in &e.args {
-                    self.expr(arg)?;
+                    self.expr(arg);
                 }
                 self.host(match op {
                     Arithmetic::Add => "u256_add",
@@ -432,16 +425,13 @@ impl Lower<'_> {
                     Arithmetic::Div => "u256_div",
                     Arithmetic::Rem => "u256_rem_euclid",
                 });
-                return Ok(());
             }
-            Kind::Checked(op) if e.ty == Type::I128 => {
-                return self.wide_op(e, op, true);
-            }
+            Kind::Checked(op) if e.ty == Type::I128 => self.wide_op(e, op, true),
             Kind::Checked(op) if e.ty == Type::I32 => {
                 // Sign-extend before arithmetic so MIN / -1 is checked just
                 // like other results outside the representable i32 range.
                 for arg in &e.args {
-                    self.expr(arg)?;
+                    self.expr(arg);
                     self.seq([I::I64Const(32), I::I64ShrS]);
                 }
                 let result = self.slot();
@@ -461,37 +451,35 @@ impl Lower<'_> {
                     I::I64Const(5),
                     I::I64Or,
                 ]);
-                return Ok(());
             }
-            Kind::Checked(op) => return self.tagged32(op, &e.args),
+            Kind::Checked(op) => self.tagged32(op, &e.args),
             Kind::Default | Kind::Require(_) => {
-                self.read_data(e, false)?;
+                self.read_data(e, false);
             }
-            _ => return self.data_expr(e),
+            _ => self.data_expr(e),
         }
-        Ok(())
     }
     /// Checked u32 arithmetic on Vals: the value is in the high word and the
     /// low word is the tag 4, so most operations need no unpacking.
-    fn tagged32(&mut self, op: Arithmetic, a: &[Expr]) -> Result<()> {
-        self.expr(&a[0])?;
+    fn tagged32(&mut self, op: Arithmetic, a: &[Expr]) {
+        self.expr(&a[0]);
         match (op, a[1].u32_literal()) {
             // A zero divisor must trap; the checked path does.
             (Arithmetic::Rem, Some(n)) if n.is_power_of_two() => {
                 self.seq([I::I64Const((i64::from(n) - 1) << 32 | 4), I::I64And]);
-                return Ok(());
+                return;
             }
             (Arithmetic::Div, Some(n)) if n.is_power_of_two() => {
                 self.seq([I::I64Const(32 + i64::from(n.trailing_zeros())), I::I64ShrU]);
                 self.seq([I::I64Const(32), I::I64Shl, I::I64Const(4), I::I64Or]);
-                return Ok(());
+                return;
             }
             (Arithmetic::Mul, _) => {
                 self.seq([I::I64Const(32), I::I64ShrU]);
-                self.expr(&a[1])?;
+                self.expr(&a[1]);
                 self.seq([I::I64Const(32), I::I64ShrU]);
                 self.finish_product();
-                return Ok(());
+                return;
             }
             _ => {}
         }
@@ -504,7 +492,7 @@ impl Lower<'_> {
         match a[1].u32_literal() {
             Some(n) => self.push(I::I64Const(i64::from(n) << 32)),
             None => {
-                self.expr(&a[1])?;
+                self.expr(&a[1]);
                 self.seq([I::I64Const(4), I::I64Xor]);
             }
         }
@@ -536,14 +524,13 @@ impl Lower<'_> {
             }
             Arithmetic::Mul => unreachable!("handled above"),
         }
-        Ok(())
     }
 
     /// A checked 128-bit operation. In code that a loop can reach, try the
     /// immediate case before paying for a call.
-    fn wide_op(&mut self, e: &Expr, op: Arithmetic, signed: bool) -> Result<()> {
+    fn wide_op(&mut self, e: &Expr, op: Arithmetic, signed: bool) {
         for arg in &e.args {
-            self.expr(arg)?;
+            self.expr(arg);
         }
         // Outside loops share the signed limb code. Even in loops, quotient
         // and remainder come from the same long division.
@@ -582,12 +569,11 @@ impl Lower<'_> {
             self.seq([I::Else, I::LocalGet(x), I::I64Const(v)]);
             call(self);
             self.push(I::End);
-            return Ok(());
+            return;
         }
         // Testing two variable operands in place takes about 35 bytes. The
         // helper makes the same test after its call.
         call(self);
-        Ok(())
     }
 
     // Both operands are widened first. Even MAX * MAX fits in u64.
@@ -604,7 +590,7 @@ impl Lower<'_> {
             I::I64Or,
         ]);
     }
-    fn block(&mut self, body: &[Stmt], nested: bool) -> Result<()> {
+    fn block(&mut self, body: &[Stmt], nested: bool) {
         use crate::ir::Kind;
         use StmtKind::*;
         // A read can leave its key for the immediately following renewal.
@@ -627,19 +613,18 @@ impl Lower<'_> {
                                 else_body.as_ref().unwrap()
                             },
                             true,
-                        )?;
+                        );
                         this.locals = locals;
-                        Ok(())
-                    })?;
+                    });
                 }
                 Do(value) | Discard(value) => {
-                    self.expr(value)?;
+                    self.expr(value);
                     self.push(I::Drop);
                 }
                 Check { condition, error } => {
-                    self.expr(condition)?;
+                    self.expr(condition);
                     self.seq([I::I64Eqz, I::If(BlockType::Empty)]);
-                    self.fail(error)?;
+                    self.fail(error);
                     self.push(I::End);
                     if condition.kind == Kind::Literal(Literal::Bool(false)) {
                         *self.fields_here() = None;
@@ -647,13 +632,13 @@ impl Lower<'_> {
                 }
                 Emit { args, .. } => {
                     let (payload, topics) = args.split_last().unwrap();
-                    self.vector_of(topics)?;
-                    self.expr(payload)?;
+                    self.vector_of(topics);
+                    self.expr(payload);
                     self.host("contract_event");
                     self.push(I::Drop);
                 }
                 Delete { target, keys } => {
-                    self.key(&target.slot, keys)?;
+                    self.key(&target.slot, keys);
                     self.push(I::I64Const(target.slot.class as i64));
                     self.host("del_contract_data");
                     self.push(I::Drop);
@@ -663,11 +648,11 @@ impl Lower<'_> {
                     keys,
                     ttl,
                     renewal_key.take(),
-                )?,
+                ),
                 Auth { principal, scope } => {
-                    self.expr(principal)?;
+                    self.expr(principal);
                     if let Some(args) = scope {
-                        self.vector_of(args)?;
+                        self.vector_of(args);
                         self.host("require_auth_for_args");
                     } else {
                         self.host("require_auth")
@@ -680,8 +665,8 @@ impl Lower<'_> {
                     value,
                 } => {
                     let st = &target.slot;
-                    self.key(st, keys)?;
-                    self.expr(value)?;
+                    self.key(st, keys);
+                    self.expr(value);
                     self.push(I::I64Const(st.class as i64));
                     self.host("put_contract_data");
                     self.push(I::Drop);
@@ -694,9 +679,9 @@ impl Lower<'_> {
                     }) = body.peek().map(|next| &next.kind)
                         && self.extends_read(value, slot, keys)
                     {
-                        renewal_key = Some(self.read_data(value, true)?);
+                        renewal_key = Some(self.read_data(value, true));
                     } else {
-                        self.expr(value)?;
+                        self.expr(value);
                     }
                     let i = self.slot();
                     self.locals.insert(LocalId(self.locals.len()), i);
@@ -704,17 +689,16 @@ impl Lower<'_> {
                     self.cache_read(value, i);
                 }
                 Return(value) => {
-                    self.expr(value)?;
+                    self.expr(value);
                     if nested {
                         self.push(I::Return);
                     }
-                    return Ok(());
+                    return;
                 }
             }
         }
-        Ok(())
     }
-    fn function(&mut self, f: &Func) -> Result<()> {
+    fn function(&mut self, f: &Func) {
         for (idx, (_, t)) in f.params.iter().enumerate() {
             let i = idx as u32;
             self.locals.insert(LocalId(idx), i);
@@ -729,7 +713,7 @@ impl Lower<'_> {
                 }
             }
         }
-        self.block(&f.body, false)?;
+        self.block(&f.body, false);
         if !matches!(f.body.last().map(|s| &s.kind), Some(StmtKind::Return(_))) {
             // log_from_linear_memory already returns the canonical Void.
             if matches!(
@@ -741,7 +725,6 @@ impl Lower<'_> {
                 self.push(I::I64Const(2));
             }
         }
-        Ok(())
     }
 
     fn finish(mut self, arity: u32) -> optimize::Body {
@@ -887,18 +870,18 @@ pub fn emit(ir: &crate::ir::Typed) -> Result<Vec<u8>> {
         bulk_records: plan.record_params && !declared.local_records.is_empty(),
         cache_reads: false,
     };
-    let (mut best, mut cost) = settle(declared, &plan, choices, u64::MAX)?.unwrap();
+    let (mut best, mut cost) = settle(declared, &plan, choices, u64::MAX).unwrap();
     let mut contract = declared;
     // Reading and building local records is far cheaper too, so only
     // reject them when they bring in memory or imports.
     if let Some(trial) = &inferred
-        && let Some((module, other)) = settle(trial, &plan, choices, cost)?
+        && let Some((module, other)) = settle(trial, &plan, choices, cost)
     {
         (best, cost, contract) = (module, other, trial);
     }
     if plan.record_params {
         choices.bulk_records ^= true;
-        if let Some((module, other)) = settle(contract, &plan, choices, cost.saturating_sub(1))? {
+        if let Some((module, other)) = settle(contract, &plan, choices, cost.saturating_sub(1)) {
             (best, cost) = (module, other);
         } else {
             choices.bulk_records ^= true;
@@ -907,8 +890,7 @@ pub fn emit(ir: &crate::ir::Typed) -> Result<Vec<u8>> {
     if plan.arithmetic.narrow_unsigned {
         choices.narrow = true;
         // Only bulk lowering uses the alternate unsigned conversion.
-        if let Some((module, _)) = arrange(contract, &plan, choices, true, cost.saturating_sub(1))?
-        {
+        if let Some((module, _)) = arrange(contract, &plan, choices, true, cost.saturating_sub(1)) {
             best = module;
         }
     }
@@ -929,23 +911,17 @@ struct Choices {
 /// Build aggregates in linear memory or in steps, whichever is cheaper. Try
 /// both at once, since emission takes most of the compile time.
 /// None if both cost more than `limit`.
-fn settle(
-    c: &Contract,
-    plan: &Plan,
-    choices: Choices,
-    limit: u64,
-) -> Result<Option<(Vec<u8>, u64)>> {
+fn settle(c: &Contract, plan: &Plan, choices: Choices, limit: u64) -> Option<(Vec<u8>, u64)> {
     let (bulk, steps) = std::thread::scope(|scope| {
         let steps = scope.spawn(|| arrange(c, plan, choices, false, limit));
         let bulk = arrange(c, plan, choices, true, limit);
         (bulk, steps.join().unwrap())
     });
-    Ok(match (bulk?, steps) {
-        (Some(bulk), Ok(Some(steps))) if steps.1 < bulk.1 => Some(steps),
-        // Prefer bulk when they cost the same or only it compiles.
-        (Some(bulk), _) => Some(bulk),
-        (None, steps) => steps?,
-    })
+    match (bulk, steps) {
+        // Prefer bulk when they cost the same.
+        (Some(bulk), Some(steps)) if steps.1 >= bulk.1 => Some(bulk),
+        (bulk, steps) => steps.or(bulk),
+    }
 }
 
 /// Repeat emission until the memory layout it assumes is the one it needs.
@@ -955,25 +931,25 @@ fn arrange(
     mut choices: Choices,
     bulk: bool,
     mut limit: u64,
-) -> Result<Option<(Vec<u8>, u64)>> {
+) -> Option<(Vec<u8>, u64)> {
     let mut layout = Memory::default();
     let mut best = None;
     loop {
         // Addresses depend on how much scratch lowering needs. Its size only
         // depends on the program, so the second pass at each setting agrees.
-        match emit_module(c, plan, bulk, choices, layout, limit)? {
+        match emit_module(c, plan, bulk, choices, layout, limit) {
             Emitted::Module(module, cost, searches_vectors) => {
                 best = Some((module, cost));
                 if choices.cache_reads
                     || !searches_vectors
                     || !c.storage.values().any(|s| c.record(&s.ty).is_some())
                 {
-                    return Ok(best);
+                    return best;
                 }
                 choices.cache_reads = true;
                 limit = cost.saturating_sub(1);
             }
-            Emitted::TooCostly => return Ok(best),
+            Emitted::TooCostly => return best,
             Emitted::Needs(memory) => layout = memory,
         }
     }
@@ -1103,7 +1079,7 @@ fn emit_module(
     choices: Choices,
     layout: Memory,
     limit: u64,
-) -> Result<Emitted> {
+) -> Emitted {
     let arithmetic = &plan.arithmetic;
     let mut literals = Literals::default();
     let mut memory = Memory {
@@ -1148,7 +1124,7 @@ fn emit_module(
     for (index, f) in c.functions.iter().enumerate() {
         let arity = f.params.len() as u32;
         let mut lower = lower!(arity, plan.hot.contains(&FuncId(index)));
-        lower.function(f)?;
+        lower.function(f);
         bodies.push(lower.finish(arity));
     }
     // Each validator may enqueue further types. Emit each shape once, even
@@ -1226,7 +1202,7 @@ fn emit_module(
     memory.buffers -= layout.scratch;
     memory.literals = memory.scratch + memory.buffers.next_multiple_of(8);
     if (memory.scratch, memory.literals) != (layout.scratch, layout.literals) {
-        return Ok(Emitted::Needs(memory));
+        return Emitted::Needs(memory);
     }
     let mut resolved = vec![];
     for body in &mut bodies {
@@ -1286,12 +1262,12 @@ fn emit_module(
     };
     // Compacting takes most of the time and only adds functions.
     if cost(program.fewest_calls(), program.bodies.len()) > limit {
-        return Ok(Emitted::TooCostly);
+        return Emitted::TooCostly;
     }
     program.compact();
     let cost = cost(program.typical_calls(), program.bodies.len());
     if cost > limit {
-        return Ok(Emitted::TooCostly);
+        return Emitted::TooCostly;
     }
     let mut module = Module::new();
     let mut types = TypeSection::new();
@@ -1313,15 +1289,8 @@ fn emit_module(
             if let Op::Host(n) = op {
                 let index = ids.len() as u32;
                 if let std::collections::btree_map::Entry::Vacant(entry) = ids.entry(*n) {
-                    let (module, name, arity) = crate::abi::import(n).ok_or_else(|| {
-                        (
-                            0,
-                            format!(
-                                "host function {n} unavailable on protocol {}",
-                                crate::PROTOCOL
-                            ),
-                        )
-                    })?;
+                    let (module, name, arity) =
+                        crate::abi::import(n).expect("known compiler host import");
                     imports.import(module, name, EntityType::Function(signature(arity)));
                     entry.insert(index);
                 }
@@ -1399,5 +1368,5 @@ fn emit_module(
         data: plan.specs.as_slice().into(),
     });
     let searches_vectors = ids.contains_key("vec_first_index_of");
-    Ok(Emitted::Module(module.finish(), cost, searches_vectors))
+    Emitted::Module(module.finish(), cost, searches_vectors)
 }

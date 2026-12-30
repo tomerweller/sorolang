@@ -60,17 +60,12 @@ impl Lower<'_> {
     /// aggregate or call can use the same buffer. The stores all happen last.
     /// A shape that repeats moves them to a shared function instead, which
     /// discards the addresses; see `emit_module`.
-    pub(super) fn aggregate(
-        &mut self,
-        kind: Conversion,
-        mut item: impl FnMut(&mut Self, usize) -> Result<()>,
-    ) -> Result<()> {
+    pub(super) fn aggregate(&mut self, kind: Conversion, mut item: impl FnMut(&mut Self, usize)) {
         for (i, address) in self.places(kind).into_iter().enumerate() {
             self.ops.push(Op::Place(kind, address));
-            item(self, i)?;
+            item(self, i);
         }
         self.ops.push(Op::Convert(kind));
-        Ok(())
     }
     /// The shared form of an aggregate, with its values as parameters.
     pub(super) fn aggregate_body(&mut self, kind: Conversion) {
@@ -132,32 +127,25 @@ impl Lower<'_> {
         builtins::val(self.intern(&table, None))
     }
     /// Build a host vector from values pushed by `item`, evaluated in order.
-    pub(super) fn vector(
-        &mut self,
-        n: usize,
-        mut item: impl FnMut(&mut Self, usize) -> Result<()>,
-    ) -> Result<()> {
+    pub(super) fn vector(&mut self, n: usize, mut item: impl FnMut(&mut Self, usize)) {
         if self.bulk && n <= 32 {
             return self.aggregate(Conversion::Key(n as u32), item);
         }
         self.host("vec_new");
         for i in 0..n {
-            item(self, i)?;
+            item(self, i);
             self.host("vec_push_back");
         }
-        Ok(())
     }
-    fn variant(&mut self, name: &str, payload: &[Expr]) -> Result<()> {
+    fn variant(&mut self, name: &str, payload: &[Expr]) {
         self.vector(1 + payload.len(), |lower, i| {
             if i > 0 {
                 return lower.expr(&payload[i - 1]);
             }
             lower.symbol(name);
-            Ok(())
-        })?;
-        Ok(())
+        });
     }
-    pub(super) fn vector_of(&mut self, items: &[Expr]) -> Result<()> {
+    pub(super) fn vector_of(&mut self, items: &[Expr]) {
         self.vector(items.len(), |lower, i| lower.expr(&items[i]))
     }
     // Only cache projections of a local or an already cached field. Keep
@@ -224,15 +212,15 @@ impl Lower<'_> {
             self.push(I::Drop);
         }
     }
-    pub(super) fn projection(&mut self, e: &Expr, for_unpack: bool) -> Result<()> {
+    pub(super) fn projection(&mut self, e: &Expr, for_unpack: bool) {
         use crate::ir::{Kind, Op};
         let Kind::Field(index) = e.kind else {
             return self.expr(e);
         };
         let base = &e.args[0];
-        self.projection(base, for_unpack)?;
+        self.projection(base, for_unpack);
         let (Some(record), Some(fields)) = (base.ty.name(), self.contract.record(&base.ty)) else {
-            return Err((0, "field projection on non-record type".into()));
+            unreachable!("field projection on a non-record type");
         };
         let field = fields[index].0.as_str();
         let source = self.record_source();
@@ -256,7 +244,7 @@ impl Lower<'_> {
                 self.push(I::Drop);
             }
             self.push(I::LocalGet(cached));
-            return Ok(());
+            return;
         }
         if self.contract.local_records.contains(record) {
             self.push(I::I32WrapI64);
@@ -264,7 +252,7 @@ impl Lower<'_> {
             // Only unpack(x.inner) needs a stable slot for each local
             // projection along the path. Ordinary reads can load directly.
             if !for_unpack {
-                return Ok(());
+                return;
             }
         } else {
             let cache = self.records.get(record).copied();
@@ -290,7 +278,6 @@ impl Lower<'_> {
         if let Some(slot) = source {
             self.cache_field((slot, field.to_owned()));
         }
-        Ok(())
     }
     pub(super) fn unpack(&mut self, record: &Type, mode: Unpack) {
         let fields = self.contract.record(record).expect("checked record type");
@@ -640,13 +627,13 @@ impl Lower<'_> {
             I::End,
         ]);
     }
-    pub(super) fn diagnostic(&mut self, text: &str, value: Option<&Expr>) -> Result<()> {
+    pub(super) fn diagnostic(&mut self, text: &str, value: Option<&Expr>) {
         if let Some(arg) = value {
             // Only the address is live during evaluation. Nested calls can
             // reuse scratch until we store the final value for the host.
             self.scratch(1);
             self.push(I::I32Const(0));
-            self.expr(arg)?;
+            self.expr(arg);
             self.push(I::I64Store(word_at(0)));
         }
         self.literal_args(text.as_bytes(), None);
@@ -655,7 +642,6 @@ impl Lower<'_> {
             builtins::val(usize::from(value.is_some())),
         ]);
         self.host("log_from_linear_memory");
-        Ok(())
     }
     pub(super) fn literal(&mut self, text: &str, host: &'static str) {
         self.literal_args(text.as_bytes(), None);
@@ -687,10 +673,10 @@ impl Lower<'_> {
             }
         }
     }
-    pub(super) fn fail(&mut self, failure: &Failure) -> Result<()> {
+    pub(super) fn fail(&mut self, failure: &Failure) {
         match failure {
             Failure::Message(text) => {
-                self.diagnostic(text, None)?;
+                self.diagnostic(text, None);
                 self.push(I::Drop);
             }
             Failure::Trap => (),
@@ -702,7 +688,6 @@ impl Lower<'_> {
             }
         }
         self.push(I::Unreachable);
-        Ok(())
     }
     pub(super) fn extend(
         &mut self,
@@ -710,13 +695,13 @@ impl Lower<'_> {
         args: &[Expr],
         [target, threshold]: &[Expr; 2],
         key: Option<u32>,
-    ) -> Result<()> {
+    ) {
         use crate::ir::Kind;
         let host = if let Some(st) = storage {
             if let Some(slot) = key {
                 self.push(I::LocalGet(slot));
             } else {
-                self.key(st, args)?;
+                self.key(st, args);
             }
             self.push(I::I64Const(st.class as i64));
             "extend_contract_data_ttl"
@@ -730,32 +715,31 @@ impl Lower<'_> {
             && matches!((&target.args[..], &threshold.args[..]), ([a], [b])
                         if matches!(a.kind, Kind::Local(_)) && a.kind == b.kind);
         if target.is_atom() || threshold.is_atom() || same_field {
-            self.expr(threshold)?;
-            self.expr(target)?;
+            self.expr(threshold);
+            self.expr(target);
         } else {
             let slot = self.slot();
-            self.expr(target)?;
+            self.expr(target);
             self.push(I::LocalSet(slot));
-            self.expr(threshold)?;
+            self.expr(threshold);
             self.push(I::LocalGet(slot));
         }
         self.host(host);
         self.push(I::Drop);
-        Ok(())
     }
-    pub(super) fn data_expr(&mut self, e: &Expr) -> Result<()> {
+    pub(super) fn data_expr(&mut self, e: &Expr) {
         let a = &e.args;
         use crate::ir::Kind;
         match e.kind {
             Kind::Logic(Logic::Not) => {
-                self.expr(&a[0])?;
+                self.expr(&a[0]);
                 self.seq([I::I64Eqz, I::I64ExtendI32U]);
             }
             // Both operands are 0 or 1. Evaluating a cheap second one costs
             // less than branching around it, and nothing can observe it.
             Kind::Logic(Logic::And | Logic::Or) if cheap(&a[1]) => {
-                self.expr(&a[0])?;
-                self.expr(&a[1])?;
+                self.expr(&a[0]);
+                self.expr(&a[1]);
                 self.push(if e.kind == Kind::Logic(Logic::And) {
                     I::I64And
                 } else {
@@ -763,19 +747,16 @@ impl Lower<'_> {
                 });
             }
             Kind::Branch | Kind::Logic(_) => {
-                return self.branch(&a[0], Some(&e.ty), true, |this, yes| {
-                    match (&e.kind, yes) {
-                        (Kind::Logic(Logic::Or), true) => this.push(I::I64Const(1)),
-                        (Kind::Logic(Logic::And), false) => this.push(I::I64Const(0)),
-                        (Kind::Branch, false) => this.expr(&a[2])?,
-                        _ => this.expr(&a[1])?,
-                    }
-                    Ok(())
+                self.branch(&a[0], Some(&e.ty), true, |this, yes| match (&e.kind, yes) {
+                    (Kind::Logic(Logic::Or), true) => this.push(I::I64Const(1)),
+                    (Kind::Logic(Logic::And), false) => this.push(I::I64Const(0)),
+                    (Kind::Branch, false) => this.expr(&a[2]),
+                    _ => this.expr(&a[1]),
                 });
             }
             Kind::Compare(op) => {
-                self.expr(&a[0])?;
-                self.expr(&a[1])?;
+                self.expr(&a[0]);
+                self.expr(&a[1]);
                 self.compare(&a[0].ty, op);
                 self.push(I::I64ExtendI32U);
             }
@@ -784,13 +765,13 @@ impl Lower<'_> {
                 let direct = matches!(a[0].kind, Kind::TryCall(_))
                     && a[0].ty.name() == Some(crate::ir::OUTCOME);
                 if direct {
-                    self.invoke(&a[0], true)?
+                    self.invoke(&a[0], true)
                 } else {
-                    self.expr(&a[0])?
+                    self.expr(&a[0])
                 };
                 let tag = self.slot();
                 let Some(Kind::Arm { label, .. }) = a.get(1).map(|arm| &arm.kind) else {
-                    return Err((0, "match without arm".into()));
+                    unreachable!("match without an arm");
                 };
                 let union = if matches!(label, Label::Union(..)) {
                     let value = self.slot();
@@ -808,7 +789,7 @@ impl Lower<'_> {
                 for arm in &a[1..] {
                     self.push(I::LocalGet(tag));
                     let Kind::Arm { label, bindings } = &arm.kind else {
-                        return Err((0, "expected match arm".into()));
+                        unreachable!("expected a match arm");
                     };
                     match label {
                         Label::Some | Label::None => {
@@ -847,7 +828,7 @@ impl Lower<'_> {
                             self.locals.insert(*id, slot);
                         }
                     }
-                    self.expr(&arm.args[0])?;
+                    self.expr(&arm.args[0]);
                     self.join_arm(&mut common);
                     for id in bindings {
                         self.locals.remove(id);
@@ -859,30 +840,28 @@ impl Lower<'_> {
                     self.push(I::End)
                 }
                 self.resume(common, &e.ty);
-                return Ok(());
             }
             Kind::Variant(Label::Numeric(_, value)) => {
                 self.push(I::I64Const((i64::from(value) << 32) | 4));
-                return Ok(());
             }
-            Kind::Variant(ref label) => return self.variant(label.name(), a),
+            Kind::Variant(ref label) => self.variant(label.name(), a),
             Kind::Project(index) => {
                 // Tuple shape and sibling types are checked by validate_argument.
-                self.expr(&a[0])?;
+                self.expr(&a[0]);
                 self.push(builtins::val(index));
                 self.host("vec_get");
             }
-            Kind::Field(_) => return self.projection(e, false),
-            Kind::Construct if e.ty.tuple_fields(self.contract).is_some() => self.vector_of(a)?,
+            Kind::Field(_) => self.projection(e, false),
+            Kind::Construct if e.ty.tuple_fields(self.contract).is_some() => self.vector_of(a),
             Kind::Construct => {
                 let Some(record) = e.ty.name() else {
-                    return Err((0, "construct on non-record type".into()));
+                    unreachable!("construct on a non-record type");
                 };
                 let Ok(index) = self
                     .record_defs
                     .binary_search_by_key(&record, |(name, _)| name.as_str())
                 else {
-                    return Err((0, format!("unknown record {record}")));
+                    unreachable!("unknown checked record");
                 };
                 let fields = self.record_defs[index].1;
                 if self.contract.local_records.contains(record)
@@ -891,13 +870,13 @@ impl Lower<'_> {
                     let kind = Conversion::Record(index);
                     if self.contract.local_records.contains(record) {
                         for arg in a {
-                            self.expr(arg)?;
+                            self.expr(arg);
                         }
                         self.ops.push(Op::Convert(kind));
                     } else {
-                        self.aggregate(kind, |lower, i| lower.expr(&a[i]))?;
+                        self.aggregate(kind, |lower, i| lower.expr(&a[i]));
                     }
-                    return Ok(());
+                    return;
                 }
                 self.host("map_new");
                 for ((field, t), arg) in fields.iter().zip(a) {
@@ -907,7 +886,7 @@ impl Lower<'_> {
                         let map = self.slot();
                         let value = self.slot();
                         self.push(I::LocalSet(map));
-                        self.expr(arg)?;
+                        self.expr(arg);
                         self.seq([
                             I::LocalTee(value),
                             I::I64Const(2),
@@ -922,12 +901,11 @@ impl Lower<'_> {
                         continue;
                     }
                     self.symbol(field);
-                    self.expr(arg)?;
+                    self.expr(arg);
                     self.host("map_put");
                 }
             }
             _ => unreachable!("unexpected checked expression: {:?}", e.kind),
-        };
-        Ok(())
+        }
     }
 }

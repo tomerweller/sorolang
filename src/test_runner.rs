@@ -1465,7 +1465,7 @@ fn suite_path(path: &Path) -> Result<std::path::PathBuf> {
 // All verification modes reject a dangling or out-of-tree companion. Only
 // commands that execute host tests need to open the companion itself.
 fn read_contract(path: &Path) -> Result<(String, Option<std::path::PathBuf>)> {
-    let src = std::fs::read_to_string(path).map_err(err)?;
+    let src = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let tests = path.with_extension("test.soro");
     let sidecar = match std::fs::symlink_metadata(&tests) {
         Ok(_) => {

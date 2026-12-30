@@ -98,7 +98,6 @@ impl Program {
         for (_, i) in &mut self.exports {
             *i = place[*i];
         }
-        self.pinned = (0..self.pinned.len()).collect();
     }
 
     fn calls(&mut self, mut f: impl FnMut(&mut u32)) {

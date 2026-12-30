@@ -1,21 +1,21 @@
 use super::*;
 
 impl Lower<'_> {
-    pub(super) fn invoke(&mut self, e: &Expr, immediate_match: bool) -> Result<()> {
+    pub(super) fn invoke(&mut self, e: &Expr, immediate_match: bool) {
         use crate::ir::Kind;
         let (Kind::Call(method) | Kind::TryCall(method)) = &e.kind else {
             unreachable!("expected an interface call")
         };
-        self.expr(&e.args[0])?;
+        self.expr(&e.args[0]);
         self.symbol(&method.wire);
-        self.vector_of(&e.args[1..])?;
+        self.vector_of(&e.args[1..]);
         let result = self.slot();
         if matches!(e.kind, Kind::Call(_)) {
             self.host("call");
             self.push(I::LocalTee(result));
             self.validate_argument(&e.ty);
             self.push(I::LocalGet(result));
-            return Ok(());
+            return;
         }
         // A successful non-void result for a void interface is NOT a failed child.
         self.host("try_call");
@@ -36,7 +36,7 @@ impl Lower<'_> {
             ]);
             self.validate_argument(result_ty);
             self.seq([I::LocalGet(result), I::End]);
-            return Ok(());
+            return;
         }
         if !immediate_match {
             if self.bulk {
@@ -91,7 +91,6 @@ impl Lower<'_> {
                 self.host("vec_push_back");
             }
         }
-        Ok(())
     }
 
     pub(super) fn convert(&mut self, kind: Conversion) {

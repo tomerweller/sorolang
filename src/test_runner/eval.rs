@@ -225,18 +225,17 @@ impl Test<'_> {
         mode: CallMode,
     ) -> Result<Option<ScVal>> {
         let h = &self.h;
-        // The host frame returns a Val. Keep membership separately because
-        // an existing key can hold Void (e.g. a stored `none`).
-        let mut present = true;
         if matches!(op, helper::read | helper::has | helper::ttl) {
             let stored = self.stored_value(key, class)?;
+            // The host frame returns a Val. Keep membership separately because
+            // an existing key can hold Void (e.g. a stored `none`).
+            let present = op != helper::read || stored.is_some();
             let result = match op {
                 helper::has => {
                     let value = ScVal::Bool(stored.is_some());
                     Ok(Val::try_from_val(h, &value).map_err(err)?)
                 }
                 helper::read => {
-                    present = stored.is_some();
                     let value = stored.map_or(ScVal::Void, |(value, _)| value);
                     Ok(Val::try_from_val(h, &value).map_err(err)?)
                 }
@@ -263,7 +262,7 @@ impl Test<'_> {
             )
         })?;
         self.finish_invocation(&format!("@env::{op}"), result, mode)
-            .map(|v| present.then_some(v))
+            .map(Some)
     }
 
     pub fn eval(&mut self, e: &Expr) -> Result<ScVal> {

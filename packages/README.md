@@ -5,6 +5,8 @@ Each library is a `.soro` file. Copy the files your project uses into `packages/
 - [OpenZeppelin](openzeppelin/): contracts and extensions adapted from OpenZeppelin Stellar Contracts v0.8.0 ([MIT license](../examples/openzeppelin/LICENSE)).
 - [Soro](soro/): a [fungible token module](soro/fungible.soro) and pause control, composed in [Harbor](../examples/harbor/harbor.soro), plus a [nested authorization fragment](soro/invocation.soro). The module and [Token example](../examples/token/token.soro) share [the token implementation](soro/token.soro) and declare their own storage keys.
 - [Soroswap](soroswap/) and [Aquarius](aquarius/): [market maker fragments](../docs/src/content/docs/library/amm.md) for pools, routing and rewards.
+- [UltraHonk](ultrahonk/): a proof verifier, used by the [UltraHonk example](../examples/ultrahonk/).
+- [Exchange](exchange/settle.soro): the settlement helper used by the [Swap example](../examples/swap/).
 - [Reflector](reflector/) and [Governor](governor/): [oracle and voting fragments](../docs/src/content/docs/library/protocols.md).
 
 The compiler embeds [Stellar](../stdlib/stellar/) interfaces and authentication schemas. Run `soro modules` to list them. Imports beginning with `stellar/` always use these built-ins.

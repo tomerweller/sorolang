@@ -222,7 +222,6 @@ enum FailureId {
     Claim(String, ClaimId),
     ViewEffects(String),
     Differential(Box<explore::Difference>),
-    TraceLength,
 }
 
 struct Failure {
@@ -536,13 +535,13 @@ fn validate_artifacts(p: &Program, o: &Options, hash: [u8; 32]) -> Result<Artifa
         .validate_all(&p.wasm)
         .map_err(err)?;
     if let Some(file) = &o.artifact
-        && fs::read(file).map_err(err)? != p.wasm
+        && read_file(file)? != p.wasm
     {
         return Err(format!("{} differs from compiled WASM", file.display()));
     }
     let deployment = if let Some(snapshot) = &o.deployment {
         let entry = LedgerEntry::from_xdr(
-            fs::read(&snapshot.path).map_err(err)?,
+            read_file(&snapshot.path)?,
             Limits {
                 depth: 64,
                 len: 16 * 1024 * 1024,
@@ -700,8 +699,12 @@ impl HostRun {
     }
 }
 
+fn read_file(path: &Path) -> Result<Vec<u8>> {
+    fs::read(path).map_err(|e| format!("{}: {e}", path.display()))
+}
+
 fn read_reference(file: &Path) -> Result<Vec<u8>> {
-    let wasm = fs::read(file).map_err(err)?;
+    let wasm = read_file(file)?;
     wasmparser::Validator::new()
         .validate_all(&wasm)
         .map_err(err)?;

@@ -82,34 +82,32 @@ impl Lower<'_> {
                     }
                     lower.host("obj_from_u256_pieces");
                 }
-                Ok(())
-            })
-            .unwrap();
+            });
             self.push(I::I64Store(mem(0)));
         }
         self.seq([val(WIDTH * 8), val(rows.len())]);
         self.host("vec_new_from_linear_memory");
     }
 
-    pub(super) fn builtin(&mut self, op: B, e: &Expr) -> Result<()> {
+    pub(super) fn builtin(&mut self, op: B, e: &Expr) {
         let a = &e.args;
         if let Some((_, data)) = crate::poseidon::TABLES
             .iter()
             .find(|(table, _)| op == *table)
         {
             self.poseidon_table(op, data);
-            return Ok(());
+            return;
         }
         // Each group reports whether it lowered the operation. The rest map
         // directly to one host function.
-        if self.builtin_crypto(op, a)?
-            || self.builtin_math(op, a)?
-            || self.builtin_conversions(op, e)?
-            || self.builtin_values(op, e)?
-            || self.builtin_collections(op, e)?
-            || self.builtin_ledger_host(op, e)?
+        if self.builtin_crypto(op, a)
+            || self.builtin_math(op, a)
+            || self.builtin_conversions(op, e)
+            || self.builtin_values(op, e)
+            || self.builtin_collections(op, e)
+            || self.builtin_ledger_host(op, e)
         {
-            return Ok(());
+            return;
         }
         match op {
             _ if op.is_loop() => self.builtin_loop(op, a),
@@ -127,23 +125,23 @@ impl Lower<'_> {
         }
     }
 
-    fn builtin_crypto(&mut self, op: B, a: &[Expr]) -> Result<bool> {
+    fn builtin_crypto(&mut self, op: B, a: &[Expr]) -> bool {
         match op {
-            B::G1Neg => self.negate_y(&a[0])?,
+            B::G1Neg => self.negate_y(&a[0]),
             B::Base64url32 => {
-                self.expr(&a[0])?;
+                self.expr(&a[0]);
                 self.base64url32();
             }
-            _ => return Ok(false),
+            _ => return false,
         }
-        Ok(true)
+        true
     }
 
-    fn builtin_math(&mut self, op: B, a: &[Expr]) -> Result<bool> {
+    fn builtin_math(&mut self, op: B, a: &[Expr]) -> bool {
         match op {
             B::Shl256 | B::Shr256 => {
-                self.expr(&a[0])?;
-                self.expr(&a[1])?;
+                self.expr(&a[0]);
+                self.expr(&a[1]);
                 self.host(if matches!(op, B::Shl256) {
                     "u256_shl"
                 } else {
@@ -153,7 +151,7 @@ impl Lower<'_> {
             B::WrappingAdd => {
                 let (x, y, sum) = (self.slot(), self.slot(), self.slot());
                 for (arg, slot) in a.iter().zip([x, y]) {
-                    self.expr(arg)?;
+                    self.expr(arg);
                     self.push(I::LocalTee(slot));
                 }
                 self.host("u256_checked_add");
@@ -177,7 +175,7 @@ impl Lower<'_> {
                 self.seq([I::Else, I::LocalGet(sum), I::End]);
             }
             B::LeadingZeros => {
-                self.expr(&a[0])?;
+                self.expr(&a[0]);
                 self.seq([
                     I::I64Const(32),
                     I::I64ShrU,
@@ -192,26 +190,26 @@ impl Lower<'_> {
             }
             B::BitOr | B::BitAnd => {
                 // Both u32 operands carry the same tag, so it survives AND/OR.
-                self.expr(&a[0])?;
-                self.expr(&a[1])?;
+                self.expr(&a[0]);
+                self.expr(&a[1]);
                 self.push(if op == B::BitOr { I::I64Or } else { I::I64And });
             }
             B::BitXor => {
-                self.expr(&a[0])?;
-                self.expr(&a[1])?;
+                self.expr(&a[0]);
+                self.expr(&a[1]);
                 self.seq([I::I64Xor, I::I64Const(4), I::I64Or]);
             }
             B::BitNot => {
-                self.expr(&a[0])?;
+                self.expr(&a[0]);
                 self.seq([I::I64Const(-4294967296), I::I64Xor]);
             }
             B::ShiftRight | B::ShiftLeft => {
                 let count = self.slot();
-                self.expr(&a[0])?;
+                self.expr(&a[0]);
                 if op == B::ShiftLeft {
                     self.seq([I::I64Const(-4294967296), I::I64And]);
                 }
-                self.expr(&a[1])?;
+                self.expr(&a[1]);
                 self.seq([
                     I::I64Const(32),
                     I::I64ShrU,
@@ -230,25 +228,44 @@ impl Lower<'_> {
             }
             B::MulDiv | B::MulRem => {
                 for arg in a {
-                    self.expr(arg)?;
+                    self.expr(arg);
                 }
                 self.push(I::I64Const((op == B::MulRem) as i64));
                 self.ops.push(Op::Convert(Conversion::Product));
             }
             B::Sqrt => {
-                self.expr(&a[0])?;
+                self.expr(&a[0]);
                 self.native_sqrt();
             }
-            _ => return Ok(false),
+            _ => return false,
         }
-        Ok(true)
+        true
     }
 
-    fn builtin_conversions(&mut self, op: B, e: &Expr) -> Result<bool> {
+    /// Leave a small i128's value on the stack and close its arm. For an
+    /// object, open the else arm with the high limb on the stack.
+    fn i128_high_or_small(&mut self, v: u32) {
+        self.seq([
+            I::LocalTee(v),
+            I::I64Const(255),
+            I::I64And,
+            I::I64Const(11),
+            I::I64Eq,
+            I::If(BlockType::Result(I64)),
+            I::LocalGet(v),
+            I::I64Const(8),
+            I::I64ShrS,
+            I::Else,
+            I::LocalGet(v),
+        ]);
+        self.host("obj_to_i128_hi64");
+    }
+
+    fn builtin_conversions(&mut self, op: B, e: &Expr) -> bool {
         let a = &e.args;
         match op {
             B::Wide => {
-                self.expr(&a[0])?;
+                self.expr(&a[0]);
                 let t = &a[0].ty;
                 if matches!(t, Type::U32 | Type::I32) {
                     let tag = match e.ty {
@@ -298,7 +315,7 @@ impl Lower<'_> {
                 }
             }
             B::AsI128 => {
-                self.expr(&a[0])?;
+                self.expr(&a[0]);
                 // One mask tests the tag and that the value is below 2^55,
                 // where a small u128 becomes a small i128 by its tag alone.
                 let v = self.slot();
@@ -319,7 +336,7 @@ impl Lower<'_> {
                 self.push(I::End);
             }
             B::AsU256 | B::AsI256 | B::NarrowU128 | B::NarrowI128 => {
-                self.expr(&a[0])?;
+                self.expr(&a[0]);
                 self.ops.push(Op::Convert(match op {
                     B::AsU256 => Conversion::WidenUnsigned,
                     B::AsI256 => Conversion::Widen,
@@ -328,26 +345,13 @@ impl Lower<'_> {
                 }));
             }
             B::AsU128 => {
-                self.expr(&a[0])?;
+                self.expr(&a[0]);
                 self.ops.push(Op::Convert(Conversion::ToUnsigned));
             }
             B::AsI32 | B::AsI64 => {
                 let (v, hi) = (self.slot(), self.slot());
-                self.expr(&a[0])?;
-                self.seq([
-                    I::LocalTee(v),
-                    I::I64Const(255),
-                    I::I64And,
-                    I::I64Const(11),
-                    I::I64Eq,
-                    I::If(BlockType::Result(I64)),
-                    I::LocalGet(v),
-                    I::I64Const(8),
-                    I::I64ShrS,
-                    I::Else,
-                    I::LocalGet(v),
-                ]);
-                self.host("obj_to_i128_hi64");
+                self.expr(&a[0]);
+                self.i128_high_or_small(v);
                 self.seq([I::LocalSet(hi), I::LocalGet(v)]);
                 self.host("obj_to_i128_lo64");
                 self.seq([
@@ -382,21 +386,8 @@ impl Lower<'_> {
             B::AsU32 => {
                 // Limb conversions can produce an object even for small values.
                 let v = self.slot();
-                self.expr(&a[0])?;
-                self.seq([
-                    I::LocalTee(v),
-                    I::I64Const(255),
-                    I::I64And,
-                    I::I64Const(11),
-                    I::I64Eq,
-                    I::If(BlockType::Result(I64)),
-                    I::LocalGet(v),
-                    I::I64Const(8),
-                    I::I64ShrS,
-                    I::Else,
-                    I::LocalGet(v),
-                ]);
-                self.host("obj_to_i128_hi64");
+                self.expr(&a[0]);
+                self.i128_high_or_small(v);
                 self.seq([I::I64Const(0), I::I64Ne]);
                 self.trap_if();
                 self.push(I::LocalGet(v));
@@ -413,7 +404,7 @@ impl Lower<'_> {
             }
             B::AsU64 => {
                 let v = self.slot();
-                self.expr(&a[0])?;
+                self.expr(&a[0]);
                 self.seq([
                     I::LocalTee(v),
                     I::I64Const(255),
@@ -443,23 +434,23 @@ impl Lower<'_> {
                 self.push(I::End);
             }
             B::Bytes | B::Utf8 => {
-                self.expr(&a[0])?;
+                self.expr(&a[0]);
                 if op == B::Utf8 {
                     self.host("bytes_to_string");
                 } else if a[0].ty == Type::String {
                     self.host("string_to_bytes");
                 }
             }
-            _ => return Ok(false),
+            _ => return false,
         }
-        Ok(true)
+        true
     }
 
-    fn builtin_values(&mut self, op: B, e: &Expr) -> Result<bool> {
+    fn builtin_values(&mut self, op: B, e: &Expr) -> bool {
         let a = &e.args;
         match op {
             B::IsMap => {
-                self.expr(&a[0])?;
+                self.expr(&a[0]);
                 self.seq([
                     I::I64Const(255),
                     I::I64And,
@@ -469,50 +460,50 @@ impl Lower<'_> {
                 ]);
             }
             B::IsBool => {
-                self.expr(&a[0])?;
+                self.expr(&a[0]);
                 self.seq([I::I64Const(1), I::I64LeU, I::I64ExtendI32U]);
             }
             B::IsI128 => {
-                self.expr(&a[0])?;
+                self.expr(&a[0]);
                 self.tags(11, 69);
                 self.seq([I::I32Eqz, I::I64ExtendI32U]);
             }
             B::IsSome => {
-                self.expr(&a[0])?;
+                self.expr(&a[0]);
                 self.seq([I::I64Const(2), I::I64Ne, I::I64ExtendI32U]);
             }
             B::Some => {
-                self.expr(&a[0])?;
+                self.expr(&a[0]);
             }
             B::None | B::Unit | B::VoidVal => self.push(I::I64Const(2)),
             B::Unwrap => {
                 let v = self.slot();
-                self.expr(&a[0])?;
+                self.expr(&a[0]);
                 self.seq([I::LocalTee(v), I::I64Const(2), I::I64Eq]);
                 self.trap_if();
                 self.push(I::LocalGet(v));
             }
             B::OrElse => {
                 let v = self.slot();
-                self.expr(&a[0])?;
+                self.expr(&a[0]);
                 self.seq([
                     I::LocalTee(v),
                     I::I64Const(2),
                     I::I64Eq,
                     I::If(BlockType::Result(I64)),
                 ]);
-                self.expr(&a[1])?;
+                self.expr(&a[1]);
                 self.seq([I::Else, I::LocalGet(v), I::End]);
             }
             B::Decode | B::Fixed => {
                 let v = self.slot();
-                self.expr(&a[0])?;
+                self.expr(&a[0]);
                 self.push(I::LocalTee(v));
                 self.validate_argument(&e.ty);
                 self.push(I::LocalGet(v));
             }
             B::Unpack => {
-                self.projection(&a[0], true)?;
+                self.projection(&a[0], true);
                 if let Some(slot) = self.record_source() {
                     self.validate(&a[0].ty);
                     self.unpack(&a[0].ty, data::Unpack::Explicit(slot));
@@ -522,7 +513,7 @@ impl Lower<'_> {
                 }
             }
             B::Address | B::MuxedId if a[0].ty == Type::MuxedAddress => {
-                self.expr(&a[0])?;
+                self.expr(&a[0]);
                 let v = self.slot();
                 self.seq([
                     I::LocalTee(v),
@@ -543,26 +534,26 @@ impl Lower<'_> {
                 self.push(I::End);
             }
             B::MuxedAddress if a[0].ty == Type::Address => {
-                self.expr(&a[0])?;
+                self.expr(&a[0]);
             }
-            _ => return Ok(false),
+            _ => return false,
         }
-        Ok(true)
+        true
     }
 
-    fn builtin_collections(&mut self, op: B, e: &Expr) -> Result<bool> {
+    fn builtin_collections(&mut self, op: B, e: &Expr) -> bool {
         let a = &e.args;
         match op {
-            B::EmptyVec => self.vector_of(&[])?,
+            B::EmptyVec => self.vector_of(&[]),
             B::EmptyMap if self.bulk => {
                 self.seq([val(0), val(0), val(0)]);
                 self.host("map_new_from_linear_memory");
             }
             B::EmptyMap => self.host("map_new"),
-            B::Vec | B::Values => self.vector_of(a)?,
+            B::Vec | B::Values => self.vector_of(a),
             B::Put => {
                 for arg in a {
-                    self.expr(arg)?;
+                    self.expr(arg);
                 }
                 self.host("map_put");
             }
@@ -570,11 +561,11 @@ impl Lower<'_> {
                 let (item, collection) = (&a[0], &a[1]);
                 // Both host calls take the collection first.
                 if matches!(collection.kind, Kind::Local(_)) {
-                    self.expr(collection)?;
-                    self.expr(item)?;
+                    self.expr(collection);
+                    self.expr(item);
                 } else {
                     let start = self.ops.len();
-                    self.expr(item)?;
+                    self.expr(item);
                     // Defer only a single load or immediate. Anything else must
                     // run before the collection, including boxed literals.
                     let load = match &self.ops[start..] {
@@ -585,7 +576,7 @@ impl Lower<'_> {
                             Op::Wasm(I::LocalGet(slot))
                         }
                     };
-                    self.expr(collection)?;
+                    self.expr(collection);
                     self.ops.push(load);
                 }
                 if collection.ty.entries().is_some() {
@@ -600,13 +591,13 @@ impl Lower<'_> {
                 if let B::Bind(id) = op
                     && bound.is_none()
                 {
-                    self.expr(&a[0])?;
+                    self.expr(&a[0]);
                     let slot = self.slot();
                     self.push(I::LocalSet(slot));
                     self.locals.insert(id, slot);
-                    self.expr(&a[1])?;
+                    self.expr(&a[1]);
                     self.locals.remove(&id);
-                    return Ok(true);
+                    return true;
                 }
                 let a = bound.unwrap_or_else(|| [&a[0], &a[1], &a[2]]);
                 let (m, k, d) = (self.slot(), self.slot(), self.slot());
@@ -624,7 +615,7 @@ impl Lower<'_> {
                 };
                 let lazy = bound.is_none() && !immediate;
                 for (arg, slot) in a.iter().take(if lazy { 2 } else { 3 }).zip([m, k, d]) {
-                    self.expr(arg)?;
+                    self.expr(arg);
                     self.push(I::LocalSet(slot));
                 }
                 self.seq([I::LocalGet(m), I::LocalGet(k)]);
@@ -638,7 +629,7 @@ impl Lower<'_> {
                 self.host("map_get");
                 self.push(I::Else);
                 if lazy {
-                    self.expr(a[2])?
+                    self.expr(a[2])
                 } else {
                     self.push(I::LocalGet(d))
                 }
@@ -649,7 +640,7 @@ impl Lower<'_> {
             }
             B::Reverse => {
                 let (input, output, index) = (self.slot(), self.slot(), self.slot());
-                self.expr(&a[0])?;
+                self.expr(&a[0]);
                 self.push(I::LocalTee(input));
                 self.host("bytes_len");
                 self.push(I::LocalSet(index));
@@ -679,16 +670,16 @@ impl Lower<'_> {
                     I::LocalGet(output),
                 ]);
             }
-            _ => return Ok(false),
+            _ => return false,
         }
-        Ok(true)
+        true
     }
 
-    fn builtin_loop(&mut self, op: B, a: &[Expr]) -> Result<()> {
+    fn builtin_loop(&mut self, op: B, a: &[Expr]) {
         let (items, acc, index) = (self.slot(), self.slot(), self.slot());
-        self.expr(&a[0])?;
+        self.expr(&a[0]);
         self.push(I::LocalSet(items));
-        self.expr(&a[1])?;
+        self.expr(&a[1]);
         self.push(I::LocalSet(acc));
         // Vectors are immutable; compute the bound once.
         let bytes = a[0].ty == Type::Bytes;
@@ -714,7 +705,7 @@ impl Lower<'_> {
                     .all(|(i, arg)| arg.kind == Kind::Local(LocalId(i)))
             {
                 self.sum_buffer(base, limit, acc);
-                return Ok(());
+                return;
             }
         }
         // A loop's body is paid for on every arrival, even the one that
@@ -770,17 +761,16 @@ impl Lower<'_> {
             I::End,
             I::LocalGet(acc),
         ]);
-        Ok(())
     }
 
-    fn builtin_ledger_host(&mut self, op: B, e: &Expr) -> Result<bool> {
+    fn builtin_ledger_host(&mut self, op: B, e: &Expr) -> bool {
         let a = &e.args;
         match op {
             B::Log => {
                 let Kind::Literal(Literal::Text(text)) = &a[0].kind else {
                     unreachable!()
                 };
-                self.diagnostic(text, Some(&a[1]))?;
+                self.diagnostic(text, Some(&a[1]));
             }
             B::SelfAddress => self.host("get_current_contract_address"),
             B::LedgerSequence => self.host("get_ledger_sequence"),
@@ -788,26 +778,26 @@ impl Lower<'_> {
             B::Timestamp => self.host("get_ledger_timestamp"),
             B::Network => self.host("get_ledger_network_id"),
             B::Optional => {
-                self.read_data(e, false)?;
+                self.read_data(e, false);
             }
             B::Present => {
                 let (_, st) = a[0].storage();
-                self.key(st, &a[0].args)?;
+                self.key(st, &a[0].args);
                 self.push(I::I64Const(st.class as i64));
                 self.host("has_contract_data");
             }
-            _ => return Ok(false),
+            _ => return false,
         }
-        Ok(true)
+        true
     }
 
-    fn builtin_host_call(&mut self, op: B, e: &Expr) -> Result<()> {
+    fn builtin_host_call(&mut self, op: B, e: &Expr) {
         let a = &e.args;
         if matches!(op, B::Deploy | B::DeployedAddress) {
             self.host("get_current_contract_address");
         }
         for arg in a {
-            self.expr(arg)?;
+            self.expr(arg);
         }
         self.host(match op {
             B::Get => "vec_get",
@@ -871,7 +861,6 @@ impl Lower<'_> {
             self.validate_argument(&e.ty);
             self.push(I::LocalGet(v));
         }
-        Ok(())
     }
 
     fn range_address(&mut self, base: u32, index: u32) {
@@ -1177,8 +1166,8 @@ impl Lower<'_> {
     // SDK affine negation: (x, y) -> (x, p - y), with zero fixed.
     // Reject noncanonical y before it can be mapped into the base field.
     // Pairing still validates the point and its subgroup.
-    fn negate_y(&mut self, point: &Expr) -> Result<()> {
-        self.expr(point)?;
+    fn negate_y(&mut self, point: &Expr) {
+        self.expr(point);
         let modulus = if matches!(point.ty, Type::Fixed(64)) {
             "30644e72e131a029b85045b68181585d97816a916871ca8d3c208c16d87cfd47"
         } else {
@@ -1263,6 +1252,5 @@ impl Lower<'_> {
         ]);
         self.host("bytes_new_from_linear_memory");
         self.push(I::End);
-        Ok(())
     }
 }
