@@ -1,11 +1,8 @@
 """Reconstruct registry stock cases and check the sealed journal offline."""
 from functools import lru_cache
 from hashlib import sha256
-import json
-from pathlib import Path
 import struct
 import subprocess
-import sys
 
 import oz_upgrade as oz
 from upstream import SHA256
@@ -264,13 +261,3 @@ def check(rows, folder):
                   [(r["role"], r["result"], r["success"], r["costs"]) for r in row["roles"]])
     oz.check(tuple(approved) == APPROVED, "missing approved observations")
     return gaps
-
-
-if __name__ == "__main__":
-    path, expected = Path(sys.argv[1]), sys.argv[2]
-    oz.require_regular(path)
-    raw = path.read_bytes()
-    oz.check(digest(raw) == expected, "journal seal")
-    differences = check([json.loads(line) for line in raw.splitlines()], path.parent)
-    oz.check(not differences, "MISMATCH:\n" + "\n".join(differences))
-    print("40 stock roots and 8 constructor frames: 44 EXACT, 4 APPROVED_DIFFERENCE")

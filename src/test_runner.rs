@@ -1077,9 +1077,6 @@ impl<'a> Test<'a> {
         // reset() clears both real and shadow counters. Check before
         // interpreting Try/ExpectFail or decoding any nested observations.
         let exceeded = self.check_observation_budget(name, result.as_ref().err())?;
-        if let Some(raw) = &mut self.raw {
-            raw.exceeded = Some(exceeded);
-        }
         self.events.clear();
         self.diagnostics.clear();
         // The host has finalized the invocation meter. Charge trace inspection

@@ -35,14 +35,29 @@ impl Project {
         assert!(!output.status.success());
         String::from_utf8(output.stderr).unwrap().trim().to_owned()
     }
-    fn replay(&self, src: &str) -> String {
-        let test = fs::read_to_string(
+    fn mismatch(&self, reference: &str) -> serde_json::Value {
+        fs::write(
+            self.0.join("reference.wasm"),
+            soro::compile(reference).unwrap(),
+        )
+        .unwrap();
+        self.check(&["--reference", "reference.wasm"], false)
+    }
+    fn counterexample(&self) -> String {
+        fs::read_to_string(
             self.0
                 .join("target/verification/Example/counterexample.test.soro"),
         )
-        .unwrap();
+        .unwrap()
+    }
+    fn replay(&self, src: &str) -> String {
+        let test = self.counterexample();
         soro::run_tests(&format!("{src}\n{test}")).unwrap_err()
     }
+}
+
+fn first_error(report: &serde_json::Value) -> &str {
+    report["errors"][0].as_str().unwrap()
 }
 
 const ID: &str = "contract Example { pub fn value(n: u32) -> u32 { return n } }";
@@ -144,10 +159,7 @@ fn quick_checks_authorized_accounts_even_with_interfaces() {
     .unwrap();
     let report = project.check(&["--reference", "ref.wasm"], false);
     assert!(
-        report["errors"][0]
-            .as_str()
-            .unwrap()
-            .contains("Bool(true) vs Bool(false)"),
+        first_error(&report).contains("Bool(true) vs Bool(false)"),
         "{report}"
     );
     assert!(project.replay(&candidate).contains("Bool(true)"));
@@ -342,12 +354,7 @@ fn audit_and_verify_reject_old_locks_even_when_the_body_matches() {
         assert!(String::from_utf8_lossy(&result.stderr).contains("unsupported audit lock format"));
         let report = project.check(&[], false);
         assert_eq!(report["audit_lock"], "changed");
-        assert!(
-            report["errors"][0]
-                .as_str()
-                .unwrap()
-                .contains("unsupported audit lock format")
-        );
+        assert!(first_error(&report).contains("unsupported audit lock format"));
         assert_eq!(fs::read_to_string(&lock).unwrap(), old);
     }
 
@@ -642,7 +649,7 @@ fn failing_assertions_retain_call_evidence_and_the_original_diagnostic() {
         test "second" { assert value(1) == 0 }"#,
     );
     let report = project.check(&[], false);
-    let error = report["errors"][0].as_str().unwrap();
+    let error = first_error(&report);
     assert!(
         error.contains("@value returned U32(1), expected U32(0)"),
         "{error}"
@@ -992,18 +999,8 @@ fn read_replay_companion_before_cleanup_and_reject_dangling_link() {
     std::os::unix::fs::symlink(&replay, &companion).unwrap();
 
     let report = project.check(&[], false);
-    assert!(
-        report["errors"][0]
-            .as_str()
-            .unwrap()
-            .contains("regression: wrong")
-    );
-    assert!(
-        report["errors"][0]
-            .as_str()
-            .unwrap()
-            .contains("restore the original companion")
-    );
+    assert!(first_error(&report).contains("regression: wrong"));
+    assert!(first_error(&report).contains("restore the original companion"));
     assert!(!replay.exists());
     assert!(project.verify_error().contains("main.test.soro"));
     assert!(!output.join("report.json").exists());
@@ -1385,11 +1382,7 @@ fn verification_report_paths_reject_symlinks() {
     fs::create_dir_all(&target).unwrap();
     fs::create_dir_all(&outside).unwrap();
     symlink(&outside, target.join("verification")).unwrap();
-    let out = Command::new(env!("CARGO_BIN_EXE_soro"))
-        .current_dir(&project.0)
-        .args(["verify", "--quick"])
-        .output()
-        .unwrap();
+    let out = project.quick(&[]);
     assert!(!out.status.success(), "{out:?}");
     assert!(
         String::from_utf8_lossy(&out.stderr).contains("symlink"),
@@ -1402,11 +1395,7 @@ fn verification_report_paths_reject_symlinks() {
     let protected = outside.join("protected.txt");
     fs::write(&protected, "unchanged").unwrap();
     symlink(&protected, target.join("verification/Example/report.json")).unwrap();
-    let out = Command::new(env!("CARGO_BIN_EXE_soro"))
-        .current_dir(&project.0)
-        .args(["verify", "--quick"])
-        .output()
-        .unwrap();
+    let out = project.quick(&[]);
     assert!(!out.status.success(), "{out:?}");
     assert_eq!(fs::read_to_string(&protected).unwrap(), "unchanged");
 }
@@ -1820,8 +1809,7 @@ fn shrink_a_stateful_failure_without_losing_its_setup() {
     }";
     let p = Project::new("shrink", source);
     p.check(&[], false);
-    let test = fs::read_to_string(p.0.join("target/verification/Example/counterexample.test.soro"))
-        .unwrap();
+    let test = p.counterexample();
     assert!(!test.contains("unrelated"));
     assert!(test.contains("enable") && test.contains("status"));
     assert!(p.replay(source).contains("violated ensures"));
@@ -1939,19 +1927,9 @@ fn recursive_values_work_in_properties_and_automatic_exploration() {
     )
     .unwrap();
     let report = p.check(&options, false);
-    assert!(
-        report["errors"][0]
-            .as_str()
-            .unwrap()
-            .contains("seed 42 case 1")
-    );
+    assert!(first_error(&report).contains("seed 42 case 1"));
     assert_eq!(report["errors"], p.check(&options, false)["errors"]);
-    assert!(
-        report["errors"][0]
-            .as_str()
-            .unwrap()
-            .contains("let t: Tree = ['Leaf', 0]")
-    );
+    assert!(first_error(&report).contains("let t: Tree = ['Leaf', 0]"));
     assert!(p.replay(source).contains("expected Void"));
 }
 
@@ -1985,7 +1963,7 @@ fn unsupported_shrink_candidates_keep_the_failing_property_input() {
         )
         .unwrap();
         let report = p.check(&["--cases", "1"], false);
-        let message = report["errors"][0].as_str().unwrap();
+        let message = first_error(&report);
         assert!(
             message.contains(&format!("let arg: {ty} = {original}")),
             "{message}"
@@ -2049,7 +2027,7 @@ fn generated_record_fields_vary_independently_of_later_arguments() {
     );
     let options = ["--seed", "42", "--cases", "32"];
     let report = p.check(&options, false);
-    let error = report["errors"][0].as_str().unwrap();
+    let error = first_error(&report);
     assert!(
         error.contains("seed 42 case ") && error.contains("@amount returned"),
         "{error}"
@@ -2105,7 +2083,7 @@ fn generated_cases_are_replayable_and_require_a_witness() {
     )
     .unwrap();
     let report = p.check(&[], false);
-    assert!(report["errors"][0].as_str().unwrap().contains("case 1"));
+    assert!(first_error(&report).contains("case 1"));
     let err = p.replay(ID);
     assert!(err.contains("expected U32(0)"), "{err}");
     assert!(
@@ -2165,7 +2143,7 @@ fn shrinking_preserves_the_failing_assertion_on_one_line_and_in_loops() {
         )
         .unwrap();
         let report = p.check(&[], false);
-        let msg = report["errors"][0].as_str().unwrap();
+        let msg = first_error(&report);
         assert!(msg.contains("let a: u32 = 4294967295"), "{msg}");
         assert!(msg.contains("let b: u32 = 4294967295"), "{msg}");
         let replay = p.replay(ID);
@@ -2193,7 +2171,7 @@ fn shrinking_preserves_assertions_over_call_errors_and_updates_the_message() {
     )
     .unwrap();
     let report = p.check(&[], false);
-    let msg = report["errors"][0].as_str().unwrap();
+    let msg = first_error(&report);
     assert!(msg.contains("let a: u32 = 4294967295"), "{msg}");
     assert!(msg.contains("let b: u32 = 0"), "{msg}");
     let replay = p.replay(source);
@@ -2218,7 +2196,7 @@ fn shrinking_cannot_move_a_rejection_to_another_call_in_the_assertion() {
     )
     .unwrap();
     let report = p.check(&[], false);
-    let msg = report["errors"][0].as_str().unwrap();
+    let msg = first_error(&report);
     assert!(
         msg.contains("let a: u32 = 4294967295") && msg.contains("let b: u32 = 0"),
         "{msg}"
@@ -2395,7 +2373,7 @@ fn shrinking_preserves_mock_declarations_and_methods_at_reset_and_completion() {
             );
             fs::write(p.0.join("main.test.soro"), &test).unwrap();
             let report = p.check(&[], false);
-            let msg = report["errors"][0].as_str().unwrap();
+            let msg = first_error(&report);
             assert!(
                 msg.contains(reason) && msg.contains("let a: u32 = 4294967295"),
                 "{test}\n{msg}"
@@ -2441,7 +2419,7 @@ fn property_shrinking_preserves_errors_on_both_sides_of_comparisons() {
         )
         .unwrap();
         let report = p.check(&[], false);
-        let error = report["errors"][0].as_str().unwrap();
+        let error = first_error(&report);
         assert!(error.contains("let a: u32 = 4294967295"), "{error}");
         for message in [error, &p.replay(source)] {
             assert!(message.contains(diagnostic), "{comparison}: {message}");
@@ -2484,7 +2462,7 @@ fn property_shrinking_preserves_nested_and_previously_bound_rejections() {
         )
         .unwrap();
         let report = p.check(&[], false);
-        let error = report["errors"][0].as_str().unwrap();
+        let error = first_error(&report);
         assert!(error.contains("let a: u32 = 4294967295"), "{body}: {error}");
         assert!(error.contains("let c: u32 = 0"), "{body}: {error}");
         let replay = p.replay(source);
@@ -2515,7 +2493,7 @@ fn shrinking_keeps_rejections_at_the_same_call_site() {
         )
         .unwrap();
         let report = p.check(&[], false);
-        let message = report["errors"][0].as_str().unwrap();
+        let message = first_error(&report);
         assert!(message.contains("let a: u32 = 1"), "{message}");
         assert!(message.contains("let c: u32 = 0"), "{message}");
         let replay = p.replay(source);
@@ -2550,7 +2528,7 @@ fn property_shrinking_preserves_claim_status_alongside_a_failed_assertion() {
         )
         .unwrap();
         for report in [original, p.check(&[], false)] {
-            let error = report["errors"][0].as_str().unwrap();
+            let error = first_error(&report);
             assert!(
                 error.contains("@value returned U32(4294967295), expected U32(7)"),
                 "{error}"
@@ -2585,7 +2563,7 @@ fn property_shrinking_preserves_the_invariant_method_alongside_a_failed_assertio
     )
     .unwrap();
     let report = p.check(&[], false);
-    let error = report["errors"][0].as_str().unwrap();
+    let error = first_error(&report);
     assert!(error.contains("let a: u32 = 4294967295"), "{error}");
     for message in [error, &p.replay(source)] {
         assert!(
@@ -2615,7 +2593,7 @@ fn property_shrinking_keeps_inputs_when_an_observation_cannot_be_evaluated() {
     )
     .unwrap();
     let report = p.check(&[], false);
-    for message in [report["errors"][0].as_str().unwrap(), &p.replay(source)] {
+    for message in [first_error(&report), &p.replay(source)] {
         assert!(
             message.contains("U32(4294967295), expected U32(7)"),
             "{message}"
@@ -2640,7 +2618,7 @@ fn property_shrinking_preserves_the_claim_on_the_same_method() {
     )
     .unwrap();
     let report = p.check(&[], false);
-    let msg = report["errors"][0].as_str().unwrap();
+    let msg = first_error(&report);
     assert!(msg.contains("let a: u32 = 4294967295"), "{msg}");
     let replay = p.replay(source);
     for error in [msg, &replay] {
@@ -2667,16 +2645,10 @@ fn shrinking_keeps_the_method_that_violated_an_invariant_even_with_a_reference()
     }";
     let p = Project::new("invariant-method", source);
     let reference = source.replace("return 0", "return 1");
-    fs::write(
-        p.0.join("reference.wasm"),
-        soro::compile(&reference).unwrap(),
-    )
-    .unwrap();
-    let report = p.check(&["--reference", "reference.wasm"], false);
-    let msg = report["errors"][0].as_str().unwrap();
+    let report = p.mismatch(&reference);
+    let msg = first_error(&report);
     assert!(msg.contains("violated invariant"), "{msg}");
-    let test = fs::read_to_string(p.0.join("target/verification/Example/counterexample.test.soro"))
-        .unwrap();
+    let test = p.counterexample();
     assert!(
         test.contains("'setup'") && test.contains("'finish'"),
         "{test}"
@@ -2700,13 +2672,8 @@ fn differential_shrinking_keeps_the_field_and_reports_the_replay_step() {
         .replace("return n", "return n + 1")
         .replace("return 0", "emit(topics: ['off'], data: n); return 0");
     let p = Project::new("differential-field", source);
-    fs::write(
-        p.0.join("reference.wasm"),
-        soro::compile(&reference).unwrap(),
-    )
-    .unwrap();
-    let report = p.check(&["--reference", "reference.wasm"], false);
-    let msg = report["errors"][0].as_str().unwrap();
+    let report = p.mismatch(&reference);
+    let msg = first_error(&report);
     assert!(
         msg.contains("value at step 2") && msg.contains("outcome"),
         "{msg}"
@@ -2725,13 +2692,8 @@ fn differential_shrinking_cannot_reverse_which_contract_rejects() {
     }";
     let reference = source.replace("check (", "check !(");
     let p = Project::new("differential-direction", source);
-    fs::write(
-        p.0.join("reference.wasm"),
-        soro::compile(&reference).unwrap(),
-    )
-    .unwrap();
-    let report = p.check(&["--reference", "reference.wasm"], false);
-    let msg = report["errors"][0].as_str().unwrap();
+    let report = p.mismatch(&reference);
+    let msg = first_error(&report);
     assert!(
         msg.contains("value at step 2: success U32(7) vs Error("),
         "{msg}"
@@ -2768,13 +2730,8 @@ fn differential_shrinking_preserves_the_original_deletion_and_rejection() {
             |body: &str| reference.replace("change() {}", &format!("change() {{ {body} }}"));
         let source = change(&format!("{original} {unrelated}"));
         let p = Project::new("replay-original", &source);
-        fs::write(
-            p.0.join("reference.wasm"),
-            soro::compile(reference).unwrap(),
-        )
-        .unwrap();
-        let report = p.check(&["--reference", "reference.wasm"], false);
-        let error = report["errors"][0].as_str().unwrap();
+        let report = p.mismatch(reference);
+        let error = first_error(&report);
         assert!(
             error.contains(&format!("change at step 2: {field}")),
             "{error}"
@@ -2798,7 +2755,7 @@ fn reference_upload_error_does_not_publish_a_candidate_only_replay() {
     let report = p.check(&["--reference", "reference.wasm"], false);
     assert!(report["runs"]["generated_calls"].as_u64().unwrap() > 0);
     assert_eq!(report["runs"]["differential_calls"], 0);
-    let msg = report["errors"][0].as_str().unwrap();
+    let msg = first_error(&report);
     assert!(
         msg.contains("reference execution") && msg.contains("missing metadata"),
         "{msg}"
@@ -2903,26 +2860,11 @@ fn differential_replay_checks_constructor_rejection_and_events() {
             pub fn value(n: u32) -> u32 {{ return n }}
         }}"
         );
-        fs::write(
-            project.0.join("reference.wasm"),
-            soro::compile(&reference).unwrap(),
-        )
-        .unwrap();
-        let report = project.check(&["--reference", "reference.wasm"], false);
-        assert!(
-            report["errors"][0]
-                .as_str()
-                .unwrap()
-                .contains("__constructor at step 0")
-        );
+        let report = project.mismatch(&reference);
+        assert!(first_error(&report).contains("__constructor at step 0"));
         let err = project.replay(ID);
         assert!(err.contains(expected), "{err}");
-        let test = fs::read_to_string(
-            project
-                .0
-                .join("target/verification/Example/counterexample.test.soro"),
-        )
-        .unwrap();
+        let test = project.counterexample();
         soro::run_tests(&format!("{reference}\n{test}")).unwrap();
     }
 }
@@ -2970,14 +2912,9 @@ fn differential_replay_checks_the_reference_ledger_without_the_reference_wasm() 
         ),
     ] {
         let project = Project::new("replay-ledger", candidate);
-        let wasm = project.0.join("reference.wasm");
-        fs::write(&wasm, soro::compile(reference).unwrap()).unwrap();
-        let report = project.check(&["--reference", "reference.wasm"], false);
-        assert!(
-            report["errors"][0].as_str().unwrap().contains(mismatch),
-            "{report}"
-        );
-        fs::remove_file(wasm).unwrap();
+        let report = project.mismatch(reference);
+        assert!(first_error(&report).contains(mismatch), "{report}");
+        fs::remove_file(project.0.join("reference.wasm")).unwrap();
         let path = project.0.join("main.soro");
         let test =
             fs::read_to_string(project.0.join(report["counterexample"].as_str().unwrap())).unwrap();
@@ -3013,20 +2950,15 @@ fn nested_tag_differences_replay_as_exact_observations() {
         let source = format!("contract Example {{ {body} }}");
         let reference = source.replace("u32", "u64");
         let project = Project::new("nested-tag-replay", &source);
-        let wasm = project.0.join("reference.wasm");
-        fs::write(&wasm, soro::compile(&reference).unwrap()).unwrap();
-        let report = project.check(&["--reference", "reference.wasm"], false);
+        let report = project.mismatch(&reference);
         assert!(
-            report["errors"][0]
-                .as_str()
-                .unwrap()
-                .contains(&format!("f at step 1: {field}")),
+            first_error(&report).contains(&format!("f at step 1: {field}")),
             "{report}"
         );
         let test =
             fs::read_to_string(project.0.join(report["counterexample"].as_str().unwrap())).unwrap();
         assert!(test.contains("env::same_value"), "{test}");
-        fs::remove_file(wasm).unwrap();
+        fs::remove_file(project.0.join("reference.wasm")).unwrap();
         assert!(
             project
                 .replay(&source)
@@ -3051,7 +2983,7 @@ fn incompatible_outcome_types_replay_with_exact_host_equality() {
         false,
     );
     assert!(report.get("reference_history").is_none());
-    let message = report["errors"][0].as_str().unwrap();
+    let message = first_error(&report);
     assert!(message.contains("read_n at step 1: outcome"), "{message}");
     let test =
         fs::read_to_string(project.0.join(report["counterexample"].as_str().unwrap())).unwrap();
@@ -3089,7 +3021,7 @@ fn unavailable_import_during_replay_validation_keeps_a_reproducible_reference_hi
     let history = report["reference_history"].as_str().unwrap();
     assert!(history.contains("'value'") && !history.contains("unrelated"));
     assert!(report.get("counterexample").is_none() && !replay.exists());
-    let message = report["errors"][0].as_str().unwrap();
+    let message = first_error(&report);
     assert!(
         message.contains("requires the reference") && message.contains("cannot resolve"),
         "{message}"
@@ -3253,12 +3185,7 @@ fn compare_compiled_artifacts_and_snapshot_identity() {
     assert_eq!(report["host"], "incomplete");
     assert_eq!(report["reference"], "incomplete");
     assert!(report["reference_sha256"].is_string());
-    assert!(
-        report["errors"][0]
-            .as_str()
-            .unwrap()
-            .contains("differential mismatch")
-    );
+    assert!(first_error(&report).contains("differential mismatch"));
     let err = p.replay(ID);
     assert!(err.contains("expected U32(1)"), "{err}");
 }

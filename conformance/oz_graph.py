@@ -4,7 +4,6 @@ from binascii import crc_hqx
 from hashlib import sha256
 import json
 from pathlib import Path
-import sys
 
 import oz_upgrade as oz
 from oz_stock import (ADMIN, FALSE, LEDGER, MANAGER, PINS, PREIMAGE, SOURCE,
@@ -331,12 +330,3 @@ def check(rows, expanded=True):
                 elif y > x:
                     gaps.append(f"{label} {'root' if j == 0 else j - 1} cost[{k}] +{y-x}")
     oz.check(not gaps, "MISMATCH:\n" + "\n".join(gaps))
-
-
-if __name__ == "__main__":
-    oz.check(sys.argv[3:] in ([], ["--two-key"]), "expected JOURNAL SHA256 [--two-key]")
-    path = Path(sys.argv[1])
-    oz.require_regular(path)
-    raw = path.read_bytes()
-    oz.check(digest(raw) == sys.argv[2], "journal seal")
-    check([json.loads(line) for line in raw.splitlines()], expanded=len(sys.argv) == 3)

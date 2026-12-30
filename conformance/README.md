@@ -1002,17 +1002,11 @@ package's validator tests. Eight package scenarios use only `verify`,
 `canonicalize_key` or `batch_canonicalize_key` and run on the production
 pair. Thirteen others call private flag, type or challenge validators.
 
-After replay, run `python3 conformance/oz_fixtures.py` to list the SDK
-source, setup, Soro profile and method surface for each of these package
-scenarios. The report distinguishes helper calls from calls to published
+Some package scenarios call helpers directly; others call published
 methods under different initial conditions. An empty multisig account,
 direct storage writes, package-specific authorization, and an RWA host
 without its production constructor are not equivalent to deploying the
-published contracts. Signed probe callbacks and direct `__check_auth`
-calls are listed separately. Storage seeds, explicit cross-contract calls
-and ordered mock expectations identify additional setup needed for replay.
-Only rows marked `production` in this report run without a fixture in the
-paired inventory.
+published contracts.
 
 Other package-level tests, standalone fuzz targets and doctests are outside
 these inventories. Passing the replay does not establish ABI or behavioral

@@ -94,6 +94,12 @@ pub struct Contract {
     exact_records: Set<String>,
 }
 impl Contract {
+    pub(crate) fn has_type(&self, name: &str) -> bool {
+        self.records.contains_key(name)
+            || self.enums.contains_key(name)
+            || self.schemas.contains_key(name)
+    }
+
     // Move the declarations first so every body sees all the signatures,
     // including forward references. Keep parser-only state out of the IR.
     fn declarations(c: syntax::Contract) -> (Self, Vec<Vec<syntax::Stmt>>) {
@@ -580,9 +586,7 @@ pub fn check(mut source: syntax::Contract) -> Result<Typed> {
             .insert(OUTCOME.into(), OUTCOMES.map(String::from).into());
     }
     for (name, event) in &c.events {
-        if c.records.contains_key(name)
-            || c.enums.contains_key(name)
-            || c.schemas.contains_key(name)
+        if c.has_type(name)
             || c.error_groups.contains_key(name)
             || name == "Error"
             || event.fields.iter().any(|(_, ty)| !ty.valid(&c))

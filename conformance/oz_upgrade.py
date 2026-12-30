@@ -24,7 +24,7 @@ TAG = PINS["nethermind"][1]
 CRATE = "ultrahonk_soroban_verifier"
 OLD = "63ad166fd0d4fcecdddd094a92e496eb2d815bc1694d5f22a7aac63fc5de95d8"
 NEW = SHA256["ultrahonk_crate_0_1_1"]
-OUT = Path(os.environ.get("OZ_OUT", "target/oz-upgrade")).resolve()
+OUT = Path("target/oz-upgrade").resolve()
 CASE = "examples/confidential/verifier"
 REGISTRY = (CASE, "openzeppelin/confidential/verifier", "ConfidentialVerifierContract",
             "confidential_verifier_example.wasm")
@@ -295,11 +295,3 @@ def prepare(rebuild=False):
             build(repo, version, output)
         adopt(repo, output)
         install(output)
-
-
-if __name__ == "__main__":
-    if sys.argv[1:] == ["--check"]:
-        print("Verified selector:", check_retained())
-    else:
-        check(len(sys.argv) == 1, "usage: oz_upgrade.py [--check]")
-        prepare()

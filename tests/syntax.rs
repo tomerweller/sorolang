@@ -215,20 +215,15 @@ fn declarations_have_one_spelling_per_visibility_and_layout() {
     for (member, hint) in [
         ("pub struct R { n: u32 }", "record"),
         ("pub struct Pair(u32, bool)", "record"),
-        ("entry write_it() {}", "pub fn"),
-        ("entry view read() {}", "pub view fn"),
         (
             "pub fn __check_auth(p: Bytes32, s: Any, c: [Any]) {}",
             "authorize",
         ),
-        ("pub fn f() throws host::Error {}", "HostError"),
         ("persistent n[t: u64]: u32 key raw", "expected index `t`"),
         (
             "persistent n[a: Address]: u32 key singleton",
             "expected index `a`",
         ),
-        ("persistent n[t: u64]: u32 layout raw", "key"),
-        ("persistent n[a: Address]: u32 layout singleton", "key"),
         ("persistent n[Address]: u32 key 'N'", "expected `:`"),
         ("persistent n[a: Address]: u32", "explicit `key`"),
         (
@@ -251,8 +246,6 @@ fn declarations_have_one_spelling_per_visibility_and_layout() {
             "persistent n[a: Address]: u32 key ['N', a, a]",
             "expected `]`",
         ),
-        ("instance n: u32 layout 'N'", "key"),
-        ("instance n: u32 layout 42", "key"),
     ] {
         let error = compile(&format!("contract C {{ {member} pub fn run() {{}} }}")).unwrap_err();
         assert!(error.contains(hint), "{member}: {error}");

@@ -471,13 +471,6 @@ impl Parser<'_> {
                 self.import(c, imports, dir, at, None)?;
                 continue;
             }
-            if matches!(&self.tokens[self.pos..], [("private", _), ("event", _), ..]) {
-                return Err((
-                    at,
-                    "use `event` to publish a schema or `emit(topics: …, data: …)` for a raw event"
-                        .into(),
-                ));
-            }
             if self.eat("event") {
                 self.event(c, at)?;
                 continue;
@@ -852,9 +845,6 @@ impl Parser<'_> {
         }
         self.need(":")?;
         let ty = self.type_name()?;
-        if self.token() == "layout" {
-            return Err((self.at(), "use `key` to specify the ledger key".into()));
-        }
         let explicit_key = self.eat("key");
         let key = if !indices.is_empty() {
             if !explicit_key {
@@ -912,12 +902,6 @@ impl Parser<'_> {
         } else if self.eat("authorize") {
             ("__check_auth".into(), true, false)
         } else {
-            if self.token() == "entry" {
-                return Err((
-                    at,
-                    "use `pub fn` or `pub view fn` to export a method".into(),
-                ));
-            }
             let view = self.eat("view");
             if view && self.token() != "fn" {
                 return Err((
@@ -959,11 +943,6 @@ impl Parser<'_> {
             let group = self.ident()?;
             Some(if group == "HostError" {
                 Throws::HostError
-            } else if self.token() == ":" {
-                return Err((
-                    at,
-                    "expected `throws HostError` or a declared error group".into(),
-                ));
             } else {
                 let mut panics = vec![];
                 if self.eat("panics") {

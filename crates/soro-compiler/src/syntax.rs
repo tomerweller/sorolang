@@ -961,11 +961,10 @@ impl SuiteSource {
     fn format_root_location(&self, at: usize) -> String {
         let end = self.contract().len();
         if at > end && at <= self.text.len() {
-            let (line, col) = crate::diagnostic::line_col(&self.text[end + 1..], at - end - 1);
-            return format!("companion:{line}:{col}");
+            let location = crate::diagnostic::location(&self.text[end + 1..], at - end - 1);
+            return format!("companion:{location}");
         }
-        let (line, col) = crate::diagnostic::line_col(self.contract(), at);
-        format!("{line}:{col}")
+        crate::diagnostic::location(self.contract(), at)
     }
 
     pub fn diagnostic(&self, (at, msg): (usize, String)) -> String {

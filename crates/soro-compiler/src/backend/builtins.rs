@@ -235,24 +235,6 @@ impl Lower<'_> {
                 self.push(I::I64Const((op == B::MulRem) as i64));
                 self.ops.push(Op::Convert(Conversion::Product));
             }
-            B::PlusSeconds => {
-                let (time, sum) = (self.slot(), self.slot());
-                self.expr(&a[0])?;
-                self.push(I::LocalSet(time));
-                self.unbox_word(time, false);
-                self.push(I::LocalTee(time));
-                self.expr(&a[1])?;
-                self.seq([
-                    I::I64Const(32),
-                    I::I64ShrU,
-                    I::I64Add,
-                    I::LocalTee(sum),
-                    I::LocalGet(time),
-                    I::I64LtU,
-                ]);
-                self.trap_if();
-                self.box_u64(sum);
-            }
             B::Sqrt => {
                 self.expr(&a[0])?;
                 self.native_sqrt();

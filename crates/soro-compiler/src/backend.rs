@@ -921,7 +921,8 @@ struct Choices {
     narrow: bool,
     /// Unpack record parameters at entry and reuse their fields.
     bulk_records: bool,
-    /// Reuse host writes to scratch only outside the prover's supported modules.
+    /// Reuse the fields that validation unpacked to scratch instead of reading
+    /// them back from the host. Tried only for contracts that search vectors.
     cache_reads: bool,
 }
 
@@ -961,15 +962,10 @@ fn arrange(
         // Addresses depend on how much scratch lowering needs. Its size only
         // depends on the program, so the second pass at each setting agrees.
         match emit_module(c, plan, bulk, choices, layout, limit)? {
-            Emitted::Module(module, cost, blocked) => {
-                // Retain the existing release cost search for vector-search
-                // contracts independently of the installed verification model.
-                if choices.cache_reads && !blocked {
-                    return Ok(best);
-                }
+            Emitted::Module(module, cost, searches_vectors) => {
                 best = Some((module, cost));
                 if choices.cache_reads
-                    || !blocked
+                    || !searches_vectors
                     || !c.storage.values().any(|s| c.record(&s.ty).is_some())
                 {
                     return Ok(best);
@@ -984,6 +980,7 @@ fn arrange(
 }
 
 enum Emitted {
+    /// The module, its cost and whether it searches vectors.
     Module(Vec<u8>, u64, bool),
     /// Costs more than the limit.
     TooCostly,
@@ -1401,6 +1398,6 @@ fn emit_module(
         name: "contractspecv0".into(),
         data: plan.specs.as_slice().into(),
     });
-    let blocked = ids.contains_key("vec_first_index_of");
-    Ok(Emitted::Module(module.finish(), cost, blocked))
+    let searches_vectors = ids.contains_key("vec_first_index_of");
+    Ok(Emitted::Module(module.finish(), cost, searches_vectors))
 }

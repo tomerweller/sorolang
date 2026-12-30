@@ -177,7 +177,7 @@ impl Journal {
 
     fn record(&mut self, i: usize, host: &Test<'_>, c: &Call) -> Value {
         let raw = host.raw.as_ref().unwrap();
-        let flags = raw.exceeded.expect("missing pre-reset limits");
+        let flags = c.exceeded;
         assert_eq!(&flags[1..], &[false; 3]);
         assert_eq!(flags[0], c.cpu > 100_000_000);
         assert_eq!(

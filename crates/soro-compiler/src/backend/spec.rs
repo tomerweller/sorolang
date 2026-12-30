@@ -52,15 +52,9 @@ pub(super) fn ty(c: &Contract, t: &Type, at: usize) -> Result<ScSpecTypeDef> {
         Type::Address => ScSpecTypeDef::Address,
         Type::Symbol => ScSpecTypeDef::Symbol,
         Type::String => ScSpecTypeDef::String,
-        Type::Named(name)
-            if c.records.contains_key(name)
-                || c.enums.contains_key(name)
-                || c.schemas.contains_key(name) =>
-        {
-            ScSpecTypeDef::Udt(ScSpecTypeUdt {
-                name: xdr_str(name, at, "type name")?,
-            })
-        }
+        Type::Named(name) if c.has_type(name) => ScSpecTypeDef::Udt(ScSpecTypeUdt {
+            name: xdr_str(name, at, "type name")?,
+        }),
         Type::Named(_) | Type::Void => return Err((at, format!("unknown type `{t}`"))),
     })
 }

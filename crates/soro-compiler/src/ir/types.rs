@@ -152,11 +152,7 @@ impl Type {
     #[doc(hidden)]
     pub fn valid(&self, c: &Contract) -> bool {
         match self {
-            Self::Named(name) => {
-                c.records.contains_key(name)
-                    || c.enums.contains_key(name)
-                    || c.schemas.contains_key(name)
-            }
+            Self::Named(name) => c.has_type(name),
             Self::Void => false,
             Self::Optional(t) => t.option_element(c),
             Self::Map(k, v) => **k != Self::Unit && **v != Self::Unit && k.valid(c) && v.valid(c),

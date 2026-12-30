@@ -59,8 +59,7 @@ fn stock(host: &Host) {
 }
 
 fn artifact(path: &str) -> Vec<u8> {
-    let root = std::env::var_os("OZ_OUT").unwrap_or_else(|| "target/oz-upgrade".into());
-    std::fs::read(repo_path(root).join(path)).unwrap()
+    std::fs::read(repo_path("target/oz-upgrade").join(path)).unwrap()
 }
 
 fn addr(n: u8) -> ScVal {
@@ -423,17 +422,7 @@ fn registry_control_vectors() {
 
 fn vectors(suite: &str) {
     let audit = Audit::new(suite);
-    for name in [
-        "simple_circuit",
-        "small_circuit",
-        "fib_chain",
-        "identity",
-        "many_pubs",
-        "lookup_heavy",
-        "range_heavy",
-        "tornado",
-        "recursive",
-    ] {
+    for &name in ultrahonk::CIRCUITS {
         let mut t = audit.deploy(name);
         let key = fixture(name, "vk");
         let pi = fixture(name, "public_inputs");

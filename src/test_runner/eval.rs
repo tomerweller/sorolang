@@ -26,24 +26,6 @@ fn unsigned256(n: Unsigned256) -> ScVal {
         lo_lo,
     })
 }
-fn number(x: &Int128Parts) -> i128 {
-    ((x.hi as i128) << 64) | x.lo as i128
-}
-fn unsigned(x: &UInt128Parts) -> u128 {
-    ((x.hi as u128) << 64) | x.lo as u128
-}
-fn signed(x: i128) -> Int128Parts {
-    Int128Parts {
-        hi: (x >> 64) as i64,
-        lo: x as u64,
-    }
-}
-fn unsigned_parts(x: u128) -> UInt128Parts {
-    UInt128Parts {
-        hi: (x >> 64) as u64,
-        lo: x as u64,
-    }
-}
 macro_rules! calc {
     ($op:expr,$x:expr,$y:expr) => {{
         let (x, y) = ($x, $y);
@@ -163,10 +145,8 @@ pub(super) fn eval_int(lit: &IntLit) -> Result<ScVal> {
     match lit.suffix {
         Some(Type::I256) => Ok(signed256(lit.digits.parse().map_err(err)?)),
         Some(Type::U256) => Ok(unsigned256(lit.digits.parse().map_err(err)?)),
-        Some(Type::I128) => Ok(I128(signed(lit.digits.parse::<i128>().map_err(err)?))),
-        Some(Type::U128) => Ok(U128(unsigned_parts(
-            lit.digits.parse::<u128>().map_err(err)?,
-        ))),
+        Some(Type::I128) => Ok(lit.digits.parse::<i128>().map_err(err)?.into()),
+        Some(Type::U128) => Ok(lit.digits.parse::<u128>().map_err(err)?.into()),
         Some(Type::I64) => Ok(I64(lit.digits.parse().map_err(err)?)),
         Some(Type::U64) => Ok(U64(lit.digits.parse().map_err(err)?)),
         Some(Type::I32) => Ok(I32(lit.digits.parse().map_err(err)?)),
@@ -449,9 +429,7 @@ impl Test<'_> {
             (UnaryOp::Neg, I32(x)) => Ok(I32(x.checked_neg().ok_or("overflow")?)),
             (UnaryOp::Neg, I64(x)) => Ok(I64(x.checked_neg().ok_or("overflow")?)),
             (UnaryOp::Neg, I256(x)) => Ok(signed256(int256(&x).checked_neg().ok_or("overflow")?)),
-            (UnaryOp::Neg, I128(x)) => {
-                Ok(I128(signed(number(&x).checked_neg().ok_or("overflow")?)))
-            }
+            (UnaryOp::Neg, I128(x)) => Ok(i128::from(&x).checked_neg().ok_or("overflow")?.into()),
             _ => Err(format!(
                 "unknown test expression {}",
                 if op == UnaryOp::Not { "!" } else { "neg:" }
@@ -506,10 +484,8 @@ impl Test<'_> {
                     (U64(x), U64(y)) => Ok(U64(calc!(op, *x, *y)?)),
                     (I256(x), I256(y)) => Ok(signed256(calc!(op, int256(x), int256(y))?)),
                     (U256(x), U256(y)) => Ok(unsigned256(calc!(op, uint256(x), uint256(y))?)),
-                    (I128(x), I128(y)) => Ok(I128(signed(calc!(op, number(x), number(y))?))),
-                    (U128(x), U128(y)) => {
-                        Ok(U128(unsigned_parts(calc!(op, unsigned(x), unsigned(y))?)))
-                    }
+                    (I128(x), I128(y)) => Ok(calc!(op, i128::from(x), i128::from(y))?.into()),
+                    (U128(x), U128(y)) => Ok(calc!(op, u128::from(x), u128::from(y))?.into()),
                     _ => Err("expected matching arithmetic types".into()),
                 }
             }
@@ -946,10 +922,7 @@ impl Test<'_> {
                     .map_err(err)?;
                 h.bytes_copy_to_slice(hash, 0.into(), &mut bytes)
                     .map_err(err)?;
-                Ok(I128(Int128Parts {
-                    hi: i64::from_be_bytes(bytes[..8].try_into().unwrap()),
-                    lo: u64::from_be_bytes(bytes[8..16].try_into().unwrap()),
-                }))
+                Ok(i128::from_be_bytes(bytes[..16].try_into().unwrap()).into())
             }
             (helper::entry_bytes, [key]) => {
                 let (entry, _) = self

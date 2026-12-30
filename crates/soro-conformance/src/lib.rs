@@ -12,7 +12,8 @@ use soro::harness::{
     xdr,
 };
 use soro_compiler::{
-    format_error, ir,
+    diagnostic::format_location,
+    ir,
     syntax::{self, Expr, test_helpers::helper},
     wasm_bytes::{self, protocol as wasm_protocol},
 };

@@ -1,6 +1,6 @@
 # Security audit and upstream comparison
 
-This report lists every finding in the security audit and compares it against the exact pinned upstream revisions and the pinned Soroban SDK/toolchain sources. No production code was changed.
+This report lists every finding in the security audit and compares it against the exact pinned upstream revisions and the pinned Soroban SDK/toolchain sources.
 
 ## Sources compared
 
