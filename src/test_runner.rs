@@ -54,61 +54,53 @@ fn dependency_root(root: &Path) -> &Path {
     root.ancestors().find(|path| marker(path)).unwrap_or(root)
 }
 
-fn dependency_path(root: &Path, name: &str) -> Result<std::path::PathBuf> {
+/// Read a test dependency's source from inside the project. Returns its
+/// canonical path as well, for resolving the dependency's own imports.
+fn read_dependency(root: &Path, name: &str) -> Result<(std::path::PathBuf, String)> {
+    use std::{io::Read, path::Component};
     let relative = Path::new(name);
     if name.is_empty()
-        || relative.is_absolute()
         || relative.components().any(|part| {
             !matches!(
                 part,
-                std::path::Component::Normal(_)
-                    | std::path::Component::CurDir
-                    | std::path::Component::ParentDir
+                Component::Normal(_) | Component::CurDir | Component::ParentDir
             )
         })
     {
         return Err(format!("invalid dependency path {name:?}"));
     }
+    let failed = |e: std::io::Error| format!("dependency {name:?}: {e}");
     // The parent of a bare `main.soro` is the empty path, meaning `.`.
-    let base = root.join(".").canonicalize().map_err(err)?;
+    let base = root.join(".").canonicalize().map_err(failed)?;
     let project = dependency_root(&base);
     let candidate = base.join(relative);
-    let metadata = std::fs::symlink_metadata(&candidate).map_err(err)?;
-    if metadata.file_type().is_symlink() {
+    let kind = std::fs::symlink_metadata(&candidate)
+        .map_err(failed)?
+        .file_type();
+    if kind.is_symlink() {
         return Err(format!("dependency {name:?} must not be a symlink"));
     }
-    if !metadata.is_file() {
+    if !kind.is_file() {
         return Err(format!("dependency {name:?} is not a regular file"));
     }
-    if metadata.len() > MAX_DEPENDENCY_BYTES {
-        return Err(format!(
-            "dependency {name:?} exceeds {MAX_DEPENDENCY_BYTES} bytes"
-        ));
-    }
-    let path = candidate.canonicalize().map_err(err)?;
+    let path = candidate.canonicalize().map_err(failed)?;
     if !path.starts_with(project) {
         return Err(format!(
             "dependency {name:?} escapes project root {}",
             project.display()
         ));
     }
-    Ok(path)
-}
-
-fn read_dependency(path: &Path) -> Result<String> {
-    use std::io::Read;
-    let file = std::fs::File::open(path).map_err(err)?;
     let mut bytes = Vec::new();
-    file.take(MAX_DEPENDENCY_BYTES + 1)
-        .read_to_end(&mut bytes)
-        .map_err(err)?;
+    std::fs::File::open(&path)
+        .and_then(|file| file.take(MAX_DEPENDENCY_BYTES + 1).read_to_end(&mut bytes))
+        .map_err(failed)?;
     if bytes.len() as u64 > MAX_DEPENDENCY_BYTES {
         return Err(format!(
-            "dependency {} exceeds {MAX_DEPENDENCY_BYTES} bytes",
-            path.display()
+            "dependency {name:?} exceeds {MAX_DEPENDENCY_BYTES} bytes"
         ));
     }
-    String::from_utf8(bytes).map_err(|e| e.to_string())
+    let source = String::from_utf8(bytes).map_err(|e| format!("dependency {name:?}: {e}"))?;
+    Ok((path, source))
 }
 fn scalar_type(value: &ScVal) -> Option<Type> {
     use ScVal::*;
@@ -907,8 +899,7 @@ impl<'a> Test<'a> {
         {
             return Ok(wasm.to_vec());
         }
-        let path = dependency_path(self.root, name)?;
-        let src = read_dependency(&path)?;
+        let (path, src) = read_dependency(self.root, name)?;
         Source::new(&src, path.parent().unwrap())
             .compile()
             .map_err(|msg| format!("{name}:{msg}"))
@@ -1077,9 +1068,6 @@ impl<'a> Test<'a> {
         // reset() clears both real and shadow counters. Check before
         // interpreting Try/ExpectFail or decoding any nested observations.
         let exceeded = self.check_observation_budget(name, result.as_ref().err())?;
-        if let Some(raw) = &mut self.raw {
-            raw.exceeded = Some(exceeded);
-        }
         self.events.clear();
         self.diagnostics.clear();
         // The host has finalized the invocation meter. Charge trace inspection
@@ -1468,7 +1456,7 @@ fn suite_path(path: &Path) -> Result<std::path::PathBuf> {
 // All verification modes reject a dangling or out-of-tree companion. Only
 // commands that execute host tests need to open the companion itself.
 fn read_contract(path: &Path) -> Result<(String, Option<std::path::PathBuf>)> {
-    let src = std::fs::read_to_string(path).map_err(err)?;
+    let src = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let tests = path.with_extension("test.soro");
     let sidecar = match std::fs::symlink_metadata(&tests) {
         Ok(_) => {
@@ -1548,8 +1536,7 @@ impl<'a> Suite<'a> {
         // imports and expanded policy guards used for this release.
         let expanded = (options.mode == verification::Mode::Deep).then(|| source.clone());
         let ir = crate::ir::check(source).map_err(diagnostic)?;
-        let release =
-            crate::certora::Release::new(ir, options.accept_bounded_i128).map_err(diagnostic)?;
+        let release = crate::certora::Release::new(ir, options.bounded_i128).map_err(diagnostic)?;
         let inspected = inspect(&release, &sources);
         let (program, guarantees) = Program::from_release(release);
         let mut fixtures = BTreeMap::new();

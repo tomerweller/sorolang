@@ -1,6 +1,6 @@
 # Security audit and upstream comparison
 
-This report lists every finding in the security audit and compares it against the exact pinned upstream revisions and the pinned Soroban SDK/toolchain sources. No production code was changed.
+This report lists every finding in the security audit and compares it against the exact pinned upstream revisions and the pinned Soroban SDK/toolchain sources.
 
 ## Sources compared
 
@@ -99,7 +99,7 @@ The Soro-specific findings were fixed with regression tests:
 - `M-07`: test-helper XDR decoding uses bounded depth and length limits consistent with the host.
 - `M-08`: fixed-shape validation is recursive for explicit `unpack`, storage reads, `as` casts and cross-contract results, while vector/map boundaries stay lazy. Explicit `unpack` reuses the recursive record validator with stack-preloaded fields so nested validation cannot overwrite sibling scratch fields. The lazy migration port was adjusted to decode its v1 record explicitly, matching the upstream `ScoreV1` migration pattern and preserving the upstream storage key/value layout. Because this changes compiler output for contracts with fixed-shape records, matched sizes, costs, pins and the single approved OZ SAC memory observation were refreshed and revalidated; the approved difference count and scope are unchanged.
 - `L-01`: verification reports use atomic publication, reject symlinked report paths and directories, and use safe lock-file handling.
-- `L-02`: bounded `i128` Certora claims are reported as partial unless `--bounded-i128` is passed explicitly; existing locked-contract checks opt in explicitly.
+- `L-02`: proofs use full-width `i128` by default. Only `--bounded-i128` selects the smaller domain, which reports and locks then record.
 - `L-03`: verification JSON and HTML clearly label host observations as recording-auth authorization requests rather than credential-rejection evidence.
 
 Findings that exist in the pinned upstream projects remain at upstream parity and are documented in this report rather than changed in Soro. The mixed findings (`L-04`, `L-05`, `L-06`) likewise retain upstream parity; their Soro-side differences are recorded above for follow-up decisions.

@@ -1,4 +1,4 @@
-use crate::{Source, format_error, syntax};
+use crate::{Source, diagnostic::format_location, syntax};
 
 /// Reindent without changing comments, literals, or the token sequence.
 pub fn format_source(src: &str) -> Result<String, String> {
@@ -29,7 +29,7 @@ impl Source<'_> {
     /// Preserve the entry's tokens and, for buildable contracts, its compiled bytes.
     pub fn format(&self) -> Result<String, String> {
         let src = self.text;
-        let tokens = syntax::lex(src).map_err(|(at, e)| format_error(src, at, e))?;
+        let tokens = syntax::lex(src).map_err(|(at, e)| format_location(src, at, &e))?;
         // Split statement separators only at lexer token boundaries. Preserve
         // comments and semicolons inside literals, including escaped quotes.
         let mut lines = String::new();
@@ -49,7 +49,7 @@ impl Source<'_> {
         lines.push_str(&src[start..]);
         let lines = lines.replace("\r\n", "\n").replace('\r', "\n");
         let src = &lines;
-        let lexed = syntax::lex(src).map_err(|(at, e)| format_error(src, at, e))?;
+        let lexed = syntax::lex(src).map_err(|(at, e)| format_location(src, at, &e))?;
         let mut iter = lexed.iter().copied().peekable();
         let mut formatted = String::new();
         let (mut pos, mut depth, mut comment_depth) = (0usize, 0usize, 0usize);
@@ -92,7 +92,8 @@ impl Source<'_> {
         }
         // The WASM excludes inline tests. Check the entire transformation,
         // including line splitting, against the original source.
-        let after = syntax::lex(&formatted).map_err(|(at, e)| format_error(&formatted, at, e))?;
+        let after =
+            syntax::lex(&formatted).map_err(|(at, e)| format_location(&formatted, at, &e))?;
         if tokens.iter().map(|t| t.0).ne(after.iter().map(|t| t.0)) {
             return Err("formatting changed token sequence".into());
         }

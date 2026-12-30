@@ -3,7 +3,7 @@ from functools import cache
 from hashlib import sha256
 import json
 
-from upstream import PINS, REPOS, VOTES
+from upstream import PINS, REPOS, VOTES, unique
 
 
 PAGEBOOK_REVISION = PINS["pagebook"][1]
@@ -14,15 +14,6 @@ REFLECTOR = {
     "reflector_pulse": "35ba923a5fc9cf1bcd21fb151ce5361896f2198296a7f46c08985580051f3c4e",
     "reflector_beam": "47d890c867dbb8a399d92b2d6ee95e88af71bb0b863187c8c8cf64dab33c9170",
 }
-
-
-def unique(items):
-    result = {}
-    for key, value in items:
-        if key in result:
-            raise ValueError(f"duplicate {key}")
-        result[key] = value
-    return result
 
 
 def rows(path):

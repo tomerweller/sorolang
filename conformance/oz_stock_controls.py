@@ -3,8 +3,6 @@ from contextlib import redirect_stdout
 from copy import deepcopy
 from io import StringIO
 import json
-from pathlib import Path
-import sys
 
 from oz_stock import APPROVED, BUDGET, FALSE, check, digest, oz, u
 
@@ -76,7 +74,3 @@ def controls(path, seal):
         r["costs"][0] = 100_000_001
     reject("same signature of budget exhaustion at depth 26", rows)
     print(f"{count} negative controls rejected")
-
-
-if __name__ == "__main__":
-    controls(Path(sys.argv[1]), sys.argv[2])

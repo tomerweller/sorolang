@@ -31,7 +31,6 @@ test "quarter" { assert percent(80i128, 25) == 20i128 }
 | Signature | Behavior |
 | --- | --- |
 | `x as T` | Convert between integer types. Traps if the value does not fit in `T`. See below. |
-| `builtin:plus_seconds` | Checked timestamp addition |
 | `builtin:mul_div` | Multiply in `i256`, divide by the third operand and narrow |
 | `builtin:mul_rem` | Euclidean remainder of the wide product |
 | `builtin:sqrt` | Integer square root of a nonnegative value |

@@ -65,8 +65,8 @@ impl SourceMap {
             let file = &self.files[self.file(cur)];
             match &file.label {
                 Some(label) => {
-                    let (line, col) = line_col(&file.text, cur - file.base);
-                    chain.push(format!("{label}:{line}:{col}"));
+                    let location = location(&file.text, cur - file.base);
+                    chain.push(format!("{label}:{location}"));
                     match file.imported_at {
                         Some(site) if site < file.base => cur = site,
                         _ => break,
@@ -85,15 +85,12 @@ impl SourceMap {
     /// Render a diagnostic at virtual offset `at`.
     pub fn format(&self, at: usize, msg: &str) -> String {
         let root = &self.files[0].text;
-        self.format_with(at, msg, |offset| {
-            let (line, col) = line_col(root, offset);
-            format!("{line}:{col}")
-        })
+        self.format_with(at, msg, |offset| location(root, offset))
     }
 }
 
-/// Compute 1-based `(line, column)` for a byte offset inside `source`.
-pub fn line_col(source: &str, at: usize) -> (usize, usize) {
+/// Render a byte offset inside `source` as a 1-based `line:column`.
+pub fn location(source: &str, at: usize) -> String {
     let before = source.get(..at).unwrap_or_default();
     let line = before
         .match_indices(['\r', '\n'])
@@ -101,13 +98,12 @@ pub fn line_col(source: &str, at: usize) -> (usize, usize) {
         .count()
         + 1;
     let column = before.rsplit(['\r', '\n']).next().unwrap().chars().count() + 1;
-    (line, column)
+    format!("{line}:{column}")
 }
 
 /// Format a root-only location diagnostic (`"{line}:{col}: {msg}"`).
 pub fn format_location(source: &str, at: usize, msg: &str) -> String {
-    let (line, col) = line_col(source, at);
-    format!("{line}:{col}: {msg}")
+    format!("{}: {msg}", location(source, at))
 }
 
 #[cfg(test)]

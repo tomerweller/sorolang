@@ -98,7 +98,6 @@ impl Program {
         for (_, i) in &mut self.exports {
             *i = place[*i];
         }
-        self.pinned = (0..self.pinned.len()).collect();
     }
 
     fn calls(&mut self, mut f: impl FnMut(&mut u32)) {
@@ -546,7 +545,7 @@ fn splice(out: &mut Vec<Op>, callee: &Body, base: u32, in_loop: bool) {
     }
 }
 
-fn ends_unreachable(ops: &[Op]) -> bool {
+pub(super) fn ends_unreachable(ops: &[Op]) -> bool {
     matches!(
         ops.last(),
         Some(Op::Wasm(I::Unreachable | I::Return | I::Br(_)))

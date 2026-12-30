@@ -53,11 +53,6 @@ pub struct Source<'a> {
     dir: &'a Path,
 }
 
-#[doc(hidden)]
-pub fn format_error(source: &str, at: usize, msg: String) -> String {
-    diagnostic::format_location(source, at, &msg)
-}
-
 impl<'a> Source<'a> {
     /// Resolve `./` imports relative to `dir` and packages from its nearest
     /// enclosing project. Sources and the optional `soro.build.json` in

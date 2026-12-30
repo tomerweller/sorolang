@@ -117,8 +117,6 @@ fn host_integer_controls() {
 #[test]
 #[ignore = "requires Certora Prover"]
 fn prove_integer_controls() {
-    let prove =
-        |src: &str| prove_bundle(&soro::emit_certora(src).unwrap(), &ProveOptions::default());
     prove(EXACT).unwrap();
     // At y = i128::MIN the mathematical product is -2^128, one
     // beyond the supported magnitude. Full-width inputs must expose it.
@@ -212,11 +210,7 @@ fn outside_integer_domain() {
 #[test]
 #[ignore = "requires Certora Prover"]
 fn overflow_is_not_a_path_filter() {
-    let err = prove_bundle(
-        &soro::emit_certora(OVERFLOW).unwrap(),
-        &ProveOptions::default(),
-    )
-    .unwrap_err();
+    let err = prove(OVERFLOW).unwrap_err();
     assert_refuted(
         &err,
         &[

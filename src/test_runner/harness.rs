@@ -21,7 +21,6 @@ pub struct RawInvocation {
     pub before: RawLedger,
     pub after: RawLedger,
     pub auth: Vec<(ScAddress, SorobanAuthorizedInvocation)>,
-    pub exceeded: Option<[bool; 4]>,
 }
 
 impl Call {

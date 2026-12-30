@@ -114,7 +114,6 @@ operations! {
     MuxedId => "@muxed_id",
     None => "none:",
     Optional => "read:",
-    PlusSeconds => "@plus_seconds",
     Poseidon => "@poseidon",
     Poseidon2 => "@poseidon2",
     Prepend => "@prepend",
@@ -305,7 +304,6 @@ pub(super) fn signature(op: B) -> Option<Signature> {
             Type::I128,
             arithmetic,
         ),
-        B::PlusSeconds => (vec![Type::U64, Type::U32], Type::U64, arithmetic),
         B::Utf8 => (
             vec![Type::Bytes],
             Type::String,

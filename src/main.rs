@@ -81,9 +81,9 @@ fn run() -> Result<(), String> {
         if args.next().is_some() {
             return Err(usage.into());
         }
-        fs::create_dir(&root).map_err(|e| e.to_string())?;
-        return fs::write(root.join("main.soro"), include_str!("template.soro"))
-            .map_err(|e| e.to_string());
+        return fs::create_dir(&root)
+            .and_then(|()| fs::write(root.join("main.soro"), include_str!("template.soro")))
+            .map_err(|e| format!("{}: {e}", root.display()));
     }
     let mut path = None;
     let mut write_lock = None;
@@ -149,7 +149,7 @@ fn run() -> Result<(), String> {
             return Ok(());
         }
         let mut verify = host.unwrap_or_default();
-        verify.accept_bounded_i128 = bounded;
+        verify.bounded_i128 = bounded;
         verify.deployment = match (deployment, contract_id) {
             (None, None) => None,
             (Some(path), Some(id)) => Some(Deployment::new(path, &id)?),
@@ -165,7 +165,7 @@ fn run() -> Result<(), String> {
         println!("{count} tests passed");
         return Ok(());
     }
-    let src = fs::read_to_string(&path).map_err(|e| e.to_string())?;
+    let src = fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
     let source = soro::Source::new(&src, path.parent().unwrap());
     if cmd == "fmt" {
         let text = source

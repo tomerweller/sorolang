@@ -45,7 +45,7 @@ impl Implementations {
         let src = std::fs::read_to_string(path).unwrap();
         let soro = syntax::parse(&src, root)
             .and_then(compile_contract)
-            .unwrap_or_else(|(at, msg)| panic!("{case}: {}", format_error(&src, at, msg)));
+            .unwrap_or_else(|(at, msg)| panic!("{case}: {}", format_location(&src, at, &msg)));
         Self::paired(case, root, "reference", soro, gaps).0
     }
 

@@ -154,6 +154,7 @@ equal child-local allocation. Lower root costs cannot offset an increase.
 | Decision evidence digest | `e959d40cdd195e57a391598f2d8e640d72e783b6eba933e410aba8f30d98eb89` |
 | Evidence manifest digest | `fc9b9580f411107403affceb6dce48a53885c4eb8a544710c6765ec4830a3386` |
 | Reviewed graph journal | `be5f4a9762c1b631df7e879f9bb589eee424b11d6eb177a48ce8db82a02af707` |
+| Graph journal with the child decision recorded | `cc3ccef9721688be805cf58e87d9df059deff6a450904bf0ffccc7e1bbb1db09` |
 
 The protocol 30 registry differs from the previous Soro module
 `5ab612ad3087113b0404b001ba92095b65ac23fcf4d188d8b201f71724d8c37e`
@@ -162,7 +163,6 @@ in the physical ledger entries and recomputing their digests reproduces
 the prior ordered role digest
 `8fdd5b2109af9fc4f58688760d127c9912c97a78cb1bc4c564748adb0794e5ac`.
 All invocation counters and effects are unchanged.
-| Graph journal with the child decision recorded | `cc3ccef9721688be805cf58e87d9df059deff6a450904bf0ffccc7e1bbb1db09` |
 
 Require successful `Void` transfer and root, unchanged expected signer
 tree, events, storage, TTLs and subsequent balances, and root peaks of

@@ -7,8 +7,6 @@ pub(crate) mod support;
 mod wasm;
 pub use support::MODEL_LIMITS;
 
-#[doc(hidden)]
-pub use compile::presence_probe;
 pub use runner::{
     ProveError, ProveOptions, ProveReport, assumptions, find_jar, prove_bundle, prove_harness,
 };

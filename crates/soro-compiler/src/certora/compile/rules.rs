@@ -193,17 +193,24 @@ impl RuleBuilder<'_> {
         // The call uses positional locals. Only the invariant looks up names,
         // so its binders can shadow method parameters without rewriting terms.
         let params = method.map_or(&[][..], |m| m.params.as_slice());
-        let inputs = params.iter().chain(&inv.binders);
-        let raw = inputs
+        let mut args = self.bind_params(params.iter().chain(&inv.binders))?;
+        args.truncate(params.len());
+        Some(args)
+    }
+
+    // Declare every WASM parameter before binding allocates other locals.
+    fn bind_params<'p>(
+        &mut self,
+        params: impl Iterator<Item = &'p (String, Type)> + Clone,
+    ) -> Option<Vec<u32>> {
+        let raw = params
             .clone()
             .map(|(_, ty)| Some(self.add_param(param_wasm_type(ty)?)))
             .collect::<Option<Vec<_>>>()?;
-        let mut args = inputs
+        params
             .zip(raw)
             .map(|((name, ty), index)| self.bind_param(name, ty, index))
-            .collect::<Option<Vec<_>>>()?;
-        args.truncate(params.len());
-        Some(args)
+            .collect()
     }
 
     fn invariant(&mut self, term: &Term, mode: ReadMode) -> Option<()> {
@@ -442,14 +449,7 @@ impl BundleContext<'_> {
         let pred_idx = *self.fn_index.get(&policy.predicate)?;
 
         let mut rb = self.builder();
-        let mut raw_params = vec![];
-        for (_, ty) in &target.params {
-            raw_params.push(rb.add_param(param_wasm_type(ty)?));
-        }
-        let mut call_args = vec![];
-        for ((name, ty), raw) in target.params.iter().zip(raw_params) {
-            call_args.push(rb.bind_param(name, ty, raw)?);
-        }
+        let call_args = rb.bind_params(target.params.iter())?;
         rb.assume_violation(policy, pred_idx);
 
         // Call the guarded function; if the policy holds, execution must trap/fail

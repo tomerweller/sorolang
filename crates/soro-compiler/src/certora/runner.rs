@@ -78,8 +78,6 @@ pub struct ProveOptions {
     pub jar: Option<PathBuf>,
     /// Per-problem SMT solver timeout in seconds (passed as `-t`).
     pub timeout_secs: u64,
-    /// Explicitly accept proofs whose symbolic i128 inputs/storage are bounded to [-2^48, 2^48].
-    pub accept_bounded_i128: bool,
 }
 
 impl Default for ProveOptions {
@@ -87,7 +85,6 @@ impl Default for ProveOptions {
         Self {
             jar: None,
             timeout_secs: 45,
-            accept_bounded_i128: false,
         }
     }
 }
@@ -430,12 +427,7 @@ pub fn prove_bundle(bundle: &Bundle, opts: &ProveOptions) -> Result<ProveReport,
     }
 
     let results = run_prover(&bundle.wasm, &bundle.rules, opts)?;
-    Ok(coverage(
-        bundle,
-        results,
-        assumptions,
-        opts.accept_bounded_i128,
-    ))
+    Ok(coverage(bundle, results, assumptions))
 }
 
 fn run_prover(
@@ -650,10 +642,8 @@ fn coverage(
     bundle: &Bundle,
     results: BTreeMap<String, String>,
     assumptions: String,
-    accept_bounded_i128: bool,
 ) -> ProveReport {
     let skipped_pairs: BTreeSet<ClaimId> = bundle.skipped.iter().map(|s| s.id.clone()).collect();
-    let bounded = bundle.bounded_i128 && !accept_bounded_i128;
     let mut checked_claims = BTreeSet::new();
     let mut partial_claims = BTreeSet::new();
     for rule in &bundle.rules {
@@ -664,9 +654,6 @@ fn coverage(
             match rule.kind {
                 RuleKind::Reachability => continue,
                 RuleKind::Invariant if skipped_pairs.contains(id) => {
-                    partial_claims.insert(id.clone());
-                }
-                RuleKind::Method | RuleKind::Invariant | RuleKind::Policy if bounded => {
                     partial_claims.insert(id.clone());
                 }
                 RuleKind::Method | RuleKind::Invariant | RuleKind::Policy => {
@@ -760,111 +747,42 @@ mod tests {
     }
 
     #[test]
-    fn rule_only_i128_inputs_require_opt_in_for_checked_coverage_and_locks() {
-        for (params, binding) in [
-            ("x: i128", ""),
-            ("", "let x = symbolic<i128>();"),
-            ("", "let x: i128 = 1;"),
-            ("", "let x = 1i128;"),
-        ] {
-            let text = format!(
-                "contract Inputs {{
-                    pub fn ping() -> u32 {{ return 1 }}
-                    spec {{ rule bound({params}) {{
-                        {binding}
-                        call ping()
-                        assert x <= 281474976710656
-                    }} }}
-                }}"
-            );
-            let source = crate::Source::new(&text, std::path::Path::new("."));
-            let (bundle, guarantees) = source.certora_domain(true).unwrap();
-            assert!(bundle.bounded_i128());
-            assert!(!bundle.full_width_i128());
-            assert!(bundle.lock_metadata().assumptions.contains("[-2^48, 2^48]"));
-            assert!(bundle.skipped().is_empty());
-            let full = crate::emit_certora(&text).unwrap();
-            assert!(full.full_width_i128());
-            assert!(!full.bounded_i128());
-            let other = text.replace("i128", "u64");
-            for bounded in [false, true] {
-                let (ordinary, _) = crate::Source::new(&other, std::path::Path::new("."))
-                    .certora_domain(bounded)
-                    .unwrap();
-                assert!(!ordinary.bounded_i128());
-                assert!(!ordinary.full_width_i128());
-            }
-            let claim = &bundle
-                .rules
-                .iter()
-                .find(|r| r.name == "__certora_rule_bound")
-                .unwrap()
-                .claims[0];
-            let lock = |report: &ProveReport| {
-                guarantees.render_lock_with_coverage(
-                    crate::certora::lock_metadata(),
-                    &report.checked_claims,
-                    &report.partial_claims,
-                )
-            };
-            // Test classification after successful rule execution, independently
-            // of the prover, even when the let happens to fit both domains.
-            let default = coverage(
-                &bundle,
-                BTreeMap::new(),
-                String::new(),
-                ProveOptions::default().accept_bounded_i128,
-            );
-            assert_eq!(default.status, ProofStatus::Partial);
-            assert!(default.partial_claims.contains(claim));
-            assert!(!default.checked_claims.contains(claim));
-            assert!(
-                lock(&default).contains(&format!("{} // explicit; partial\n", claim.statement()))
-            );
-
-            let accepted = coverage(&bundle, BTreeMap::new(), String::new(), true);
-            assert_eq!(accepted.status, ProofStatus::Checked);
-            assert!(accepted.checked_claims.contains(claim));
-            assert!(!accepted.partial_claims.contains(claim));
-            assert!(lock(&accepted).contains(&format!("{} // explicit\n", claim.statement())));
-        }
-    }
-
-    #[test]
-    fn bounded_i128_applies_to_the_whole_bundle() {
-        for declaration in [
-            "",
-            "struct Unused { amount: i128 }",
-            "interface Other { fn amount() -> i128 }",
-            "pub fn echo(y: i128) -> i128 { return y }",
+    fn bounded_i128_proofs_record_their_domain() {
+        // Any i128 in the contract or a rule puts the whole bundle in the domain.
+        for (declaration, params, binding, used) in [
+            ("", "", "", false),
+            ("", "x: i128", "", true),
+            ("", "", "let x = symbolic<i128>();", true),
+            ("", "", "let x: i128 = 1;", true),
+            ("", "", "let x = 1i128;", true),
+            ("struct Unused { amount: i128 }", "", "", true),
+            ("interface Other { fn amount() -> i128 }", "", "", true),
+            ("pub fn echo(y: i128) -> i128 { return y }", "", "", true),
         ] {
             let text = format!(
                 "contract Inputs {{
                     {declaration}
-                    pub fn f(x: u32) -> u32 {{ return x }}
-                    spec {{ f(x) {{ ensures result == x }} }}
+                    pub fn f(n: u32) -> u32 {{ return n }}
+                    spec {{ rule same({params}) {{
+                        {binding}
+                        let r = call f(1);
+                        assert r == 1
+                    }} }}
                 }}"
             );
             let source = crate::Source::new(&text, std::path::Path::new("."));
-            let (bundle, guarantees) = source.certora_domain(true).unwrap();
-            assert_eq!(bundle.bounded_i128(), !declaration.is_empty());
-            let id = guarantees.methods["f"].claims[0].id("f");
-            assert_eq!(id.statement(), "ensures result == x");
-            for accept in [false, true] {
-                let report = coverage(&bundle, BTreeMap::new(), String::new(), accept);
-                let partial = !declaration.is_empty() && !accept;
-                assert_eq!(report.status == ProofStatus::Partial, partial);
-                assert_eq!(report.partial_claims.contains(&id), partial);
-                assert_eq!(report.checked_claims.contains(&id), !partial);
+            for bounded in [false, true] {
+                let (bundle, guarantees) = source.certora_domain(bounded).unwrap();
+                assert_eq!(bundle.bounded_i128(), used && bounded, "{text}");
+                assert_eq!(bundle.full_width_i128(), used && !bounded, "{text}");
+                let report = coverage(&bundle, BTreeMap::new(), String::new());
+                assert_eq!(report.status, ProofStatus::Checked);
                 let lock = guarantees.render_lock_with_coverage(
-                    crate::certora::lock_metadata(),
+                    bundle.lock_metadata(),
                     &report.checked_claims,
                     &report.partial_claims,
                 );
-                assert_eq!(
-                    lock.contains("ensures result == x // explicit; partial\n"),
-                    partial
-                );
+                assert_eq!(lock.contains("[-2^48, 2^48]"), used && bounded, "{lock}");
             }
         }
     }

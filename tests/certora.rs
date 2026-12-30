@@ -1,6 +1,9 @@
 use soro::{
     Source,
-    certora::{Bundle, ProofStatus, ProveOptions, RuleKind, prove_bundle, prove_harness},
+    certora::{
+        Bundle, ProofStatus, ProveError, ProveOptions, ProveReport, RuleKind, prove_bundle,
+        prove_harness,
+    },
 };
 use std::path::Path;
 use std::process::Command;
@@ -16,8 +19,15 @@ use wasm_encoder::{
     Instruction as I, Module, TypeSection, ValType,
 };
 
+fn prove(source: &str) -> Result<ProveReport, ProveError> {
+    prove_bundle(
+        &soro::emit_certora(source).unwrap(),
+        &ProveOptions::default(),
+    )
+}
+
 #[track_caller]
-fn assert_refuted(err: &soro::certora::ProveError, failed: &[&str], vacuous: &[&str]) {
+fn assert_refuted(err: &ProveError, failed: &[&str], vacuous: &[&str]) {
     let mut expected = std::collections::BTreeMap::new();
     for (names, verdict) in [(failed, "FAIL"), (vacuous, "SUCCESS")] {
         for &name in names {
@@ -340,7 +350,6 @@ fn literal_indices_detect_mutations_at_the_declared_tag() {
         pub fn put() { write n[0] = 1 }
         spec { put() { ensures read n[0] ?? 0 == old(read n[0] ?? 0) } }
     }"#;
-    let prove = |s: &str| prove_bundle(&soro::emit_certora(s).unwrap(), &ProveOptions::default());
     prove(&src.replace("write n[0]", "write n[1]")).unwrap();
     let err = prove(src).unwrap_err();
     assert_refuted(&err, &["__certora_method_put"], &[]);
@@ -515,7 +524,6 @@ fn audit_unsupported_paths_and_storage_identity() {
 #[test]
 #[ignore = "requires Certora Prover"]
 fn audit_domain_counterexamples() {
-    let opts = ProveOptions::default();
     let vector = r#"contract Search {
         pub fn hit(x: bool) -> bool {
             if x { return 2u32 in [1u32,2u32] }
@@ -523,12 +531,12 @@ fn audit_domain_counterexamples() {
         }
         spec { hit(x) { ensures result == x } }
     }"#;
-    prove_bundle(&soro::emit_certora(vector).unwrap(), &opts).unwrap();
+    prove(vector).unwrap();
     for src in [
         vector.replace("result == x", "!result"),
         vector.replace("[1u32,2u32]", "[1u32,1u32,1u32,1u32,2u32]"),
     ] {
-        let error = prove_bundle(&soro::emit_certora(&src).unwrap(), &opts).unwrap_err();
+        let error = prove(&src).unwrap_err();
         assert_refuted(&error, &["__certora_method_hit"], &[]);
     }
     for (src, rule) in [
@@ -568,7 +576,7 @@ fn audit_domain_counterexamples() {
             "__certora_method_tagged",
         ),
     ] {
-        let err = prove_bundle(&soro::emit_certora(src).unwrap(), &opts).unwrap_err();
+        let err = prove(src).unwrap_err();
         assert_refuted(&err, &[rule], &[]);
     }
     for src in [
@@ -589,7 +597,7 @@ fn audit_domain_counterexamples() {
         r#"contract Full { pub fn id(x: u64) -> u64 { return x } spec { id(x) { ensures result == x
  ensures x >= 0 } } }"#,
     ] {
-        prove_bundle(&soro::emit_certora(src).unwrap(), &opts).unwrap();
+        prove(src).unwrap();
     }
 }
 
@@ -779,7 +787,6 @@ fn invariant_uncovered_entry_is_reported_and_required_fails_closed() {
         &ProveOptions {
             jar: Some(Path::new("Cargo.toml").to_path_buf()),
             timeout_secs: 5,
-            ..Default::default()
         },
     )
     .unwrap_err();
@@ -804,7 +811,6 @@ fn all_skipped_bundle_fails_closed_and_quick_preserves_host_report() {
         &ProveOptions {
             jar: Some(Path::new("Cargo.toml").to_path_buf()),
             timeout_secs: 5,
-            ..Default::default()
         },
     )
     .unwrap_err();
@@ -961,8 +967,6 @@ fn inferred_word_comparisons_are_formal() {
 #[test]
 #[ignore = "requires SORO_CERTORA_JAR and Certora solver tools on PATH"]
 fn word_comparison_limits_preserve_independent_proofs_and_authored_goals() {
-    let prove =
-        |src: &str| prove_bundle(&soro::emit_certora(src).unwrap(), &ProveOptions::default());
     let report = prove(WORD_COMPARISONS).unwrap();
     for method in ["cap", "increment", "bump"] {
         assert!(report.checked_claims.iter().any(|c| c.method == method));
@@ -1014,8 +1018,6 @@ fn unsupported_inferences_leave_authored_claims_and_witnesses_intact() {
 #[test]
 #[ignore = "requires SORO_CERTORA_JAR and Certora solver tools on PATH"]
 fn prove_authored_siblings_and_refute_false_versions() {
-    let prove =
-        |src: &str| prove_bundle(&soro::emit_certora(src).unwrap(), &ProveOptions::default());
     let report = prove(MIXED_SUPPORT).unwrap();
     for (method, claim) in [
         ("bump", "read_or(n, 0) == old(read_or(n, 0))"),
@@ -2153,8 +2155,6 @@ fn stored_principal_requires_an_address_in_the_selected_state() {
 fn stored_permission_requires_a_present_address() {
     // A successful write witnesses both rules. Calling is_auth on the
     // missing address can lose the other path before the assertion runs.
-    let prove =
-        |src: &str| prove_bundle(&soro::emit_certora(src).unwrap(), &ProveOptions::default());
     prove(&STORED_PRINCIPAL.replace("delete owner", "write owner = who")).unwrap();
     let error = prove(STORED_PRINCIPAL).unwrap_err();
     assert_refuted(
@@ -2221,7 +2221,6 @@ fn aliases_and_conditional_snapshots_agree_on_the_host_and_emit_rules() {
 #[test]
 #[ignore = "requires Certora Prover"]
 fn prove_conditional_snapshots_and_refute_reversed_selection() {
-    let prove = |src| prove_bundle(&soro::emit_certora(src).unwrap(), &ProveOptions::default());
     prove(CONDITIONAL_SPEC).unwrap();
     let wrong = CONDITIONAL_SPEC.replace("old(exists n)", "!old(exists n)");
     assert_refuted(
@@ -2248,8 +2247,6 @@ fn stored_record_permissions_survive_local_record_allocation() {
             check_owner(other) { ensures authorized(old(current.owner)) }
         }
     }"#;
-    let prove =
-        |src: &str| prove_bundle(&soro::emit_certora(src).unwrap(), &ProveOptions::default());
     prove(owner).unwrap();
     let wrong = owner.replace("auth row.owner", "auth other");
     // The direct path provides a success witness even if the prover
@@ -2829,7 +2826,6 @@ fn typed_points_are_erased_and_locked() {
 #[test]
 #[ignore = "requires Certora Prover"]
 fn typed_points_check_branches_frames_and_argument_definedness() {
-    let prove = |s: &str| prove_bundle(&soro::emit_certora(s).unwrap(), &ProveOptions::default());
     let report = prove(POINTS).unwrap();
     for name in ["frame", "snapshot"] {
         for kind in ["rule", "witness"] {
@@ -2966,7 +2962,6 @@ fn rule_storage_can_forward_opaque_values_before_and_after_calls() {
 #[test]
 #[ignore = "requires Certora Prover"]
 fn stored_muxed_addresses_accept_both_wire_tags() {
-    let prove = |s: &str| prove_bundle(&soro::emit_certora(s).unwrap(), &ProveOptions::default());
     for tag in ["77", "78"] {
         let result = prove(&FORWARDED_SLOT.replace("78", tag)).unwrap();
         assert_eq!(result.results["__certora_witness_fresh"], "SUCCESS");
@@ -3034,7 +3029,6 @@ fn pre_call_storage_is_typed_after_bindings_and_in_branches() {
             }
         }
     }"#;
-    let prove = |s: &str| prove_bundle(&soro::emit_certora(s).unwrap(), &ProveOptions::default());
     let results = prove(source).unwrap().results;
     for name in ["reset_nonzero", "choose__then", "choose__else"] {
         for kind in ["rule", "witness"] {
@@ -3199,7 +3193,6 @@ fn rule_paths_have_independent_witnesses_and_lexical_bindings() {
 #[test]
 #[ignore = "requires SORO_CERTORA_JAR and Certora solver tools on PATH"]
 fn prove_rule_paths_and_reject_unreachable_or_incorrect_branches() {
-    let prove = |s: &str| prove_bundle(&soro::emit_certora(s).unwrap(), &ProveOptions::default());
     let results = prove(BRANCHES).unwrap().results;
     for path in ["then", "else"] {
         for kind in ["rule", "witness"] {
@@ -3263,8 +3256,6 @@ fn named_rules_are_typed_erased_and_locked() {
 #[test]
 #[ignore = "requires Certora Prover"]
 fn named_rules_check_each_goal_and_its_reachability() {
-    let prove =
-        |src: &str| prove_bundle(&soro::emit_certora(src).unwrap(), &ProveOptions::default());
     let report = prove(SCENARIO).unwrap();
     for name in ["twice", "possible", "overflow"] {
         assert_eq!(report.results[&format!("__certora_rule_{name}")], "SUCCESS");
@@ -3317,7 +3308,7 @@ fn deployment_rules_and_raw_sunbeam_harnesses() {
     }
 }
 "#;
-    prove_bundle(&soro::emit_certora(src).unwrap(), &ProveOptions::default()).unwrap();
+    prove(src).unwrap();
     let release = soro::compile("contract Raw { pub fn id(x: u32) -> u32 { return x } }").unwrap();
     let imports = [
         (
@@ -3631,11 +3622,7 @@ fn impossible_constructors_cannot_use_preexisting_storage_witnesses() {
         pub view fn value() -> u32 { return read n ?? 0 }
         spec { invariant read n ?? 0 >= 0 }
     }"#;
-    let err = prove_bundle(
-        &soro::emit_certora(invariant_only).unwrap(),
-        &ProveOptions::default(),
-    )
-    .unwrap_err();
+    let err = prove(invariant_only).unwrap_err();
     assert_refuted(&err, &[], &["__certora_inv_0_init_reach"]);
 
     let with_method_claim = r#"contract ImpossibleMethod {
@@ -3645,11 +3632,7 @@ fn impossible_constructors_cannot_use_preexisting_storage_witnesses() {
         pub view fn value() -> u32 { return read n ?? 0 }
         spec { invariant read n ?? 0 >= 0 }
     }"#;
-    let err = prove_bundle(
-        &soro::emit_certora(with_method_claim).unwrap(),
-        &ProveOptions::default(),
-    )
-    .unwrap_err();
+    let err = prove(with_method_claim).unwrap_err();
     assert_refuted(
         &err,
         &[],
@@ -3671,11 +3654,7 @@ fn impossible_constructors_cannot_use_preexisting_storage_witnesses() {
         .replace("slot: u32", "slot: Symbol")
         .replace("slot = 0", "slot = 'Open'");
     for source in [literal_helper, &symbol] {
-        let err = prove_bundle(
-            &soro::emit_certora(source).unwrap(),
-            &ProveOptions::default(),
-        )
-        .unwrap_err();
+        let err = prove(source).unwrap_err();
         assert_refuted(&err, &[], &["__certora_inv_0_init_reach"]);
     }
 
@@ -3686,11 +3665,7 @@ fn impossible_constructors_cannot_use_preexisting_storage_witnesses() {
         pub view fn value() -> u32 { return read n ?? 0 }
         spec { invariant read n ?? 0 >= 0 }
     }"#;
-    prove_bundle(
-        &soro::emit_certora(write_then_read).unwrap(),
-        &ProveOptions::default(),
-    )
-    .unwrap();
+    prove(write_then_read).unwrap();
 }
 
 #[test]

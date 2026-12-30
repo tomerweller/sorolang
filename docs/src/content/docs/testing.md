@@ -139,7 +139,7 @@ Soro locks the source through publication. It reads the contract and companion b
 
 `suite_sha256` identifies the combined source and test companion text. It does not include imported files. Check `protocol` and `compiled_sha256` separately for the target and compiled WASM.
 
-Read `host`, `proof` and `spec_lock` separately. Unified verification runs examples and exploration before invoking Certora Prover. If Certora Prover, Java 21 or solvers are missing, completed host results remain in the report, but a run that requires proofs still fails. Configure `SORO_CERTORA_JAR` (Certora Prover 8.22.0-soro.3) with Java 21 and `z3`/`cvc5` on `PATH` and rerun, or use `--quick` for host feedback.
+Read `host`, `proof` and `spec_lock` separately. Unified verification runs examples and exploration before invoking Certora Prover. If Certora Prover, Java 21 or solvers are missing, completed host results remain in the report, but a run that requires proofs still fails. Configure `SORO_CERTORA_JAR` (Certora Prover 8.22.0-soro.3) with Java 21 and `z3`, `cvc5` and `rustfilt` on `PATH` and rerun, or use `--quick` for host feedback.
 
 | `proof` | `spec_lock` | What to do |
 | --- | --- | --- |

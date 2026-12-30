@@ -21,7 +21,7 @@ impl Lower<'_> {
     // hi * 2^64 + lo cannot overflow when both limbs come from unsigned
     // words. Construct the object directly instead of importing u256 math
     // and limb conversions. Keep the source evaluation order.
-    pub(super) fn pack_unsigned(&mut self, e: &Expr) -> Result<bool> {
+    pub(super) fn pack_unsigned(&mut self, e: &Expr) -> bool {
         use crate::ir::{Kind, Op as B};
         fn word(arg: &Expr) -> Option<&Expr> {
             if let Kind::Literal(Literal::U128(n)) = arg.kind {
@@ -38,17 +38,17 @@ impl Lower<'_> {
             || product.kind != Kind::Checked(Arithmetic::Mul)
             || product.args[1].kind != Kind::Literal(Literal::U128(1 << 64))
         {
-            return Ok(false);
+            return false;
         }
         let (Some(high), Some(low)) = (word(&product.args[0]), word(&e.args[1])) else {
-            return Ok(false);
+            return false;
         };
         for limb in [high, low] {
             if let Kind::Literal(Literal::U128(n)) = limb.kind {
                 self.push(I::I64Const(n as i64));
                 continue;
             }
-            self.expr(limb)?;
+            self.expr(limb);
             if limb.ty == Type::U32 {
                 self.seq([I::I64Const(32), I::I64ShrU]);
             } else {
@@ -58,7 +58,7 @@ impl Lower<'_> {
             }
         }
         self.host("obj_from_u128_pieces");
-        Ok(true)
+        true
     }
 
     pub(super) fn constant(&mut self, value: &Literal) {

@@ -16,6 +16,17 @@ impl Contract {
             self.0.vec_new_from_slice(args)?,
         )
     }
+    /// A trapped call has no value.
+    fn value<T: TryFromVal<Host, Val>>(&self, name: &str, args: &[Val]) -> Option<T> {
+        let value = self.call(name, args).ok()?;
+        Some(T::try_from_val(&self.0, &value).ok().unwrap())
+    }
+    fn args<T, const N: usize>(&self, values: [T; N]) -> [Val; N]
+    where
+        Val: TryFromVal<Host, T>,
+    {
+        values.map(|v| Val::try_from_val(&self.0, &v).ok().unwrap())
+    }
     fn number(&self, name: &str, args: &[Val]) -> u32 {
         u32::try_from_val(&self.0, &self.call(name, args).unwrap()).unwrap()
     }
@@ -297,15 +308,12 @@ fn full_width_products_match_an_independent_i256_oracle() {
             for _ in 0..8 {
                 let (x, y, d) = (sample(), sample(), (sample() >> shift) | 1);
                 let product = I256::new(x) * I256::new(y);
-                let args = [x, y, d].map(|n| Val::try_from_val(&c.0, &n).unwrap());
+                let args = c.args([x, y, d]);
                 for (name, value) in [
                     ("div", product / I256::new(d)),
                     ("rem", product.rem_euclid(I256::new(d))),
                 ] {
-                    let result = c
-                        .call(name, &args)
-                        .ok()
-                        .map(|v| i128::try_from_val(&c.0, &v).unwrap());
+                    let result = c.value::<i128>(name, &args);
                     assert_eq!(result, i128::try_from(value).ok(), "{name}({x},{y},{d})");
                 }
             }
@@ -343,12 +351,9 @@ fn fixed_point_products_use_both_halves_before_narrowing() {
         (max, max, 2, None, 1),
     ] {
         let c = Contract::new(src);
-        let args = [x, y, d].map(|n| Val::try_from_val(&c.0, &n).unwrap());
+        let args = c.args([x, y, d]);
         for (name, expected) in [("div", quotient), ("rem", Some(remainder))] {
-            let result = c
-                .call(name, &args)
-                .ok()
-                .map(|v| i128::try_from_val(&c.0, &v).unwrap());
+            let result = c.value::<i128>(name, &args);
             assert_eq!(result, expected, "{name}({x},{y},{d})");
         }
     }
@@ -401,7 +406,7 @@ fn shared_fixed_point_helpers_preserve_wide_products_and_signs() {
         if i != 0 && i % 8 == 0 {
             c = Contract::new(&src);
         }
-        let args = [x, y, d].map(|n| Val::try_from_val(&c.0, &n).unwrap());
+        let args = c.args([x, y, d]);
         let product = x.checked_mul(y);
         for (name, expected) in [
             ("mul0", product),
@@ -420,10 +425,7 @@ fn shared_fixed_point_helpers_preserve_wide_products_and_signs() {
             ),
             ("rem0", product.map_or(Some(0), |v| v.checked_rem_euclid(d))),
         ] {
-            let result = c
-                .call(name, &args)
-                .ok()
-                .map(|v| i128::try_from_val(&c.0, &v).unwrap());
+            let result = c.value::<i128>(name, &args);
             assert_eq!(result, expected, "{name}({x},{y},{d})");
         }
     }
@@ -674,7 +676,7 @@ fn unsigned_arithmetic_chains_return_immediate_words_when_possible() {
     let c =
         Contract::new("contract Words { pub fn sub(a: u64, b: u64) -> u64 { return a-b-0u64 } }");
     for difference in [0, (1 << 56) - 1, 1 << 56, u64::MAX] {
-        let args = [u64::MAX, u64::MAX - difference].map(|n| Val::try_from_val(&c.0, &n).unwrap());
+        let args = c.args([u64::MAX, u64::MAX - difference]);
         let result = c.call("sub", &args).unwrap();
         assert_eq!(u64::try_from_val(&c.0, &result).unwrap(), difference);
         assert_eq!(result.is_object(), difference >= 1 << 56);
@@ -698,7 +700,7 @@ fn checked_word_and_wide_arithmetic_matches_rust() {
             for &x in cases {
                 let c = Contract::new(&src);
                 for &y in cases {
-                    let args = [x, y].map(|n| Val::try_from_val(&c.0, &n).unwrap());
+                    let args = c.args([x, y]);
                     for (name, expected) in [
                         ("add", x.checked_add(y)),
                         ("sub", x.checked_sub(y)),
@@ -803,31 +805,15 @@ fn wide_literals_conversions_and_recoverable_calls() {
         i64::MAX as i128 + 1,
         i128::MAX,
     ] {
-        let args = [Val::try_from_val(&c.0, &n).unwrap()];
-        assert_eq!(
-            c.call("short", &args)
-                .ok()
-                .map(|v| i32::try_from_val(&c.0, &v).unwrap()),
-            i32::try_from(n).ok()
-        );
-        assert_eq!(
-            c.call("long", &args)
-                .ok()
-                .map(|v| i64::try_from_val(&c.0, &v).unwrap()),
-            i64::try_from(n).ok()
-        );
+        let args = c.args([n]);
+        assert_eq!(c.value::<i32>("short", &args), i32::try_from(n).ok());
+        assert_eq!(c.value::<i64>("long", &args), i64::try_from(n).ok());
     }
     assert!(c.call("bits", &[1u32.into(), 32u32.into()]).is_err());
     let large = soroban_env_common::U256::ONE << 128u32;
     let small = soroban_env_common::I256::new(i128::MIN) - 1;
-    assert!(
-        c.call("unsigned", &[Val::try_from_val(&c.0, &large).unwrap()])
-            .is_err()
-    );
-    assert!(
-        c.call("signed", &[Val::try_from_val(&c.0, &small).unwrap()])
-            .is_err()
-    );
+    assert!(c.call("unsigned", &c.args([large])).is_err());
+    assert!(c.call("signed", &c.args([small])).is_err());
     assert!(soro::compile("contract Bad { const NEG = -1u64 }").is_err());
     let tests = r#"test "literal and test evaluator widths" {
         let maxval = 115792089237316195423570985008687907853269984665640564039457584007913129639935u256
@@ -902,7 +888,7 @@ fn unsigned_domain_errors_are_independent_of_other_host_imports() {
         ));
         for n in [1, u128::MAX] {
             for (name, values) in [("sub", [0, n]), ("div", [n, 0]), ("rem", [n, 0])] {
-                let args = values.map(|v| Val::try_from_val(&c.0, &v).unwrap());
+                let args = c.args(values);
                 let err = c.call(name, &args).unwrap_err().error;
                 assert!(
                     err.is_type(ScErrorType::Object) && err.is_code(ScErrorCode::ArithDomain),
@@ -925,14 +911,11 @@ fn signed_products_and_remainders_keep_their_own_sign_rules() {
         ));
         for x in [7_i128, -7, 1 << 90, -(1 << 90), i128::MIN] {
             for y in [-3, -1, 3] {
-                let args = [x, y].map(|n| Val::try_from_val(&c.0, &n).unwrap());
+                let args = c.args([x, y]);
                 for (name, expected) in
                     [("mul", x.checked_mul(y)), ("rem", Some(x.wrapping_rem(y)))]
                 {
-                    let actual = c
-                        .call(name, &args)
-                        .ok()
-                        .map(|v| i128::try_from_val(&c.0, &v).unwrap());
+                    let actual = c.value::<i128>(name, &args);
                     assert_eq!(actual, expected, "{name}({x},{y}) with {extra:?}");
                 }
             }
@@ -967,10 +950,7 @@ fn signed_arithmetic_with_widened_prices() {
                 ("div", x.checked_div(y)),
                 ("rem", x.checked_rem(y)),
             ] {
-                let result = c
-                    .call(name, &args)
-                    .ok()
-                    .map(|v| i128::try_from_val(&c.0, &v).unwrap());
+                let result = c.value::<i128>(name, &args);
                 assert_eq!(result, expected, "{name}({x},{y})");
             }
         }
@@ -992,7 +972,7 @@ fn fixed_point_zero_divisors_are_independent_of_other_products() {
         src.push('}');
         let c = Contract::new(&src);
         for x in [-1, 0, 1, (1 << 55) - 1, i128::MAX] {
-            let args = [x, 1, 0].map(|v| Val::try_from_val(&c.0, &v).unwrap());
+            let args = c.args([x, 1, 0]);
             for name in ["mul_div0", "mul_rem0"] {
                 let err = c.call(name, &args).unwrap_err().error;
                 assert!(
@@ -1022,7 +1002,7 @@ fn signed_zero_divisors_are_independent_of_other_arithmetic() {
         for name in ["div", "rem"] {
             for n in [-1, 0, 1, 1 << 55, i128::MIN] {
                 let error = |c: &Contract| {
-                    let args = [n, 0].map(|v| Val::try_from_val(&c.0, &v).unwrap());
+                    let args = c.args([n, 0]);
                     c.call(name, &args).unwrap_err().error
                 };
                 let trap = error(&native);
@@ -1049,13 +1029,8 @@ fn unsigned_128_checked_operations_cross_both_limb_boundaries() {
         pub fn via_object()->u32 { return 7u128 as i128 as u32 }
         pub fn max()->u128 { return 340282366920938463463374607431768211455u128 }
     }";
-    let read = |c: &Contract, name, args: &[Val]| {
-        c.call(name, args)
-            .ok()
-            .map(|v| u128::try_from_val(&c.0, &v).unwrap())
-    };
     let c = Contract::new(src);
-    assert_eq!(read(&c, "max", &[]), Some(u128::MAX));
+    assert_eq!(c.value::<u128>("max", &[]), Some(u128::MAX));
     assert_eq!(c.number("via_object", &[]), 7);
     let cases = [
         0u128,
@@ -1072,17 +1047,14 @@ fn unsigned_128_checked_operations_cross_both_limb_boundaries() {
         // Keep each batch within an independent host budget.
         let c = Contract::new(src);
         for b in cases {
-            let args = [
-                Val::try_from_val(&c.0, &a).unwrap(),
-                Val::try_from_val(&c.0, &b).unwrap(),
-            ];
+            let args = c.args([a, b]);
             for (op, expected) in [
                 ("add", a.checked_add(b)),
                 ("sub", a.checked_sub(b)),
                 ("mul", a.checked_mul(b)),
                 ("div", a.checked_div(b)),
             ] {
-                assert_eq!(read(&c, op, &args), expected, "{a} {op} {b}");
+                assert_eq!(c.value::<u128>(op, &args), expected, "{a} {op} {b}");
             }
         }
     }
@@ -1096,20 +1068,15 @@ fn unsigned_128_checked_operations_cross_both_limb_boundaries() {
         1 << 127,
         u128::MAX,
     ] {
-        let result = c.call("signed", &[Val::try_from_val(&c.0, &n).unwrap()]);
         assert_eq!(
-            result.ok().map(|v| i128::try_from_val(&c.0, &v).unwrap()),
+            c.value::<i128>("signed", &c.args([n])),
             i128::try_from(n).ok()
         );
     }
     for n in [i128::MIN, -1, 0, 1, (1 << 32) - 1, 1 << 32, i128::MAX] {
-        let result = c.call("index", &[Val::try_from_val(&c.0, &n).unwrap()]);
+        assert_eq!(c.value::<u32>("index", &c.args([n])), u32::try_from(n).ok());
         assert_eq!(
-            result.ok().map(|v| u32::try_from_val(&c.0, &v).unwrap()),
-            u32::try_from(n).ok()
-        );
-        assert_eq!(
-            read(&c, "cast", &[Val::try_from_val(&c.0, &n).unwrap()]),
+            c.value::<u128>("cast", &c.args([n])),
             u128::try_from(n).ok()
         );
     }
@@ -1142,10 +1109,7 @@ fn signed_operations_match_checked_rust() {
             ("mul", a.checked_mul(b)),
             ("div", a.checked_div(b)),
         ] {
-            let got = c
-                .call(name, &args)
-                .ok()
-                .map(|v| i32::try_from_val(&c.0, &v).unwrap());
+            let got = c.value::<i32>(name, &args);
             assert_eq!(got, expected, "{name}({a},{b})");
         }
         assert_eq!(

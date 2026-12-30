@@ -80,7 +80,7 @@ Browse [all examples](examples/) and [source packages](packages/). Use `use "ste
 <!-- benchmarks -->
 | Faster rebuilds | Smaller deployable WASM | Smaller core WASM | Fewer CPU instructions | Fewer source lines |
 | ---: | ---: | ---: | ---: | ---: |
-| **157×** | **27.3%** | **44.9%** | **28.5%** | **64.3%** |
+| **131×** | **27.3%** | **45.4%** | **28.9%** | **64.3%** |
 
 Medians vs. the Soroban Rust SDK: [warm CLI rebuilds after an export rename](conformance/README.md#contract-build-times) on 5 Stellar examples, WASM and source sizes for 100 cases with matching export names, and modeled CPU for 4,082 paired calls.
 Core counts the header and all standard sections, excluding custom sections. Only the complete WASM is for deployment. Soro has a larger core in [0 of 100 cases](conformance/SIZES.md).
@@ -105,7 +105,7 @@ Omit `--quick` to add randomized histories, Certora proofs and baseline comparis
 
 ## Working on Soro
 
-The compiler is written in Rust. Run `cargo test --locked` from the repository root, then [choose local checks for your change](tests/README.md#choose-local-checks). To inspect a minimal example of direct WASM generation, run `cargo run --locked --example answer` and examine `answer.wasm`.
+The compiler is written in Rust. Run `cargo test --locked --workspace` from the repository root, then [choose local checks for your change](tests/README.md#choose-local-checks). To inspect a minimal example of direct WASM generation, run `cargo run --locked --example answer` and examine `answer.wasm`.
 
 | Area | Where to work |
 | --- | --- |

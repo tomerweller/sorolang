@@ -13,3 +13,6 @@ sha2.workspace = true
 wasmparser.workspace = true
 soroban-env-common.workspace = true
 wasm-encoder.workspace = true
+
+[dev-dependencies]
+soroban-env-host.workspace = true

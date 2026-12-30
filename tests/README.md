@@ -13,6 +13,7 @@ the upstream Rust repositories or a Stellar account. Use `cargo test --locked
 | `mutation` | Contract mutation reports: test and native spec detections, inferred-only observations, discarded properties and the shared budget for root code, imports and policy guards |
 | `syntax`, `language`, `calls`, `modules` | Types, arithmetic, recoverable calls, module expansion and policy checks |
 | `i128_costs` | Per-invocation CPU and memory limits for signed arithmetic, including full-width operands, wide products and traps. Run with `-- --nocapture` for the individual measurements. |
+| `strkey` | Address text conversions in contracts, test helpers and diagnostics |
 | `tools`, `examples` | Formatter and runner behavior; deterministic compilation, WASM validation and rejection of inline tests in example contracts |
 | `token`, `nft`, `identity`, `compliance` | Contract behavior and interactions on the host |
 | `upstream` | Native `.test.soro` cases, including local suites, plus exact executed names for the [Stellar and OpenZeppelin inventories](../conformance/README.md#native-soro-tests) |
@@ -39,7 +40,7 @@ Start with `cargo test --locked --workspace`. Add the relevant rows below from t
 | Syntax, diagnostics, built-ins, test helpers or reference examples | `npm --prefix docs run check` ([Node setup](../docs/README.md)) |
 | Reference pages, links or layout | After the example checks, `npm --prefix docs run build` |
 | Checked IR, guarantees or Certora rule emission | After the [prover preflight](#check-the-local-prover-environment), run `cargo test --locked --test certora -- --ignored` |
-| WASM lowering, host behavior or benchmark inputs | [Differential and mutation checks](../correctness/README.md#reproduce) and [benchmark refresh](../conformance/README.md#refresh-the-comparison) |
+| WASM lowering, host behavior or benchmark inputs | `python3 -m unittest discover -s tests -p 'test_*_ci.py'` for the compiler mutation sites, then [Differential and mutation checks](../correctness/README.md#reproduce) and [benchmark refresh](../conformance/README.md#refresh-the-comparison) |
 | Soroswap, Aquarius, Reflector or Governor contracts and packages | [AMM comparisons](../conformance/README.md#soroswap-and-aquarius) or [protocol comparisons and replay](../conformance/README.md#reflector-and-soroban-governor) |
 
 ## Check the local prover environment

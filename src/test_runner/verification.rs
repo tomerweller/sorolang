@@ -140,8 +140,8 @@ pub struct Options {
     pub artifact: Option<PathBuf>,
     /// Check the deployment's identity and executable hash.
     pub deployment: Option<Deployment>,
-    /// Explicitly accept Certora proofs bounded to small i128 inputs/state.
-    pub accept_bounded_i128: bool,
+    /// Limit symbolic i128 inputs and storage in proofs to [-2^48, 2^48].
+    pub bounded_i128: bool,
 }
 
 impl Options {
@@ -222,7 +222,6 @@ enum FailureId {
     Claim(String, ClaimId),
     ViewEffects(String),
     Differential(Box<explore::Difference>),
-    TraceLength,
 }
 
 struct Failure {
@@ -536,19 +535,19 @@ fn validate_artifacts(p: &Program, o: &Options, hash: [u8; 32]) -> Result<Artifa
         .validate_all(&p.wasm)
         .map_err(err)?;
     if let Some(file) = &o.artifact
-        && fs::read(file).map_err(err)? != p.wasm
+        && read_file(file)? != p.wasm
     {
         return Err(format!("{} differs from compiled WASM", file.display()));
     }
     let deployment = if let Some(snapshot) = &o.deployment {
         let entry = LedgerEntry::from_xdr(
-            fs::read(&snapshot.path).map_err(err)?,
+            read_file(&snapshot.path)?,
             Limits {
                 depth: 64,
                 len: 16 * 1024 * 1024,
             },
         )
-        .map_err(err)?;
+        .map_err(|e| format!("{}: {e}", snapshot.path.display()))?;
         let LedgerEntryData::ContractData(data) = entry.data else {
             return Err("expected contract data ledger entry".into());
         };
@@ -582,7 +581,7 @@ fn validate_artifacts(p: &Program, o: &Options, hash: [u8; 32]) -> Result<Artifa
     })
 }
 
-fn run_prover(bundle: &certora::Bundle, accept_bounded_i128: bool) -> Result<certora::ProveReport> {
+fn run_prover(bundle: &certora::Bundle) -> Result<certora::ProveReport> {
     // Long root queries help inductive token proofs, but delay the useful
     // early splits on exchange rules that include variable division.
     let inductive = bundle
@@ -592,7 +591,6 @@ fn run_prover(bundle: &certora::Bundle, accept_bounded_i128: bool) -> Result<cer
     certora::prove_bundle(
         bundle,
         &certora::ProveOptions {
-            accept_bounded_i128,
             timeout_secs: if inductive && bundle.full_width_i128() {
                 150
             } else {
@@ -616,12 +614,12 @@ fn spec_lock(guarantees: &Guarantees, report: &certora::ProveReport) -> String {
 /// coverage-annotated `.spec.lock` baseline (writing it adjacent to `path` when `write_lock` is true).
 /// Refuses to succeed or write a lock if zero safety rules were generated or any
 /// required specification or policy claim was unmet.
-pub fn infer_lock(path: &Path, write_lock: bool, accept_bounded_i128: bool) -> Result<String> {
+pub fn infer_lock(path: &Path, write_lock: bool, bounded_i128: bool) -> Result<String> {
     let path = &suite_path(path)?;
     let (contract, _) = read_contract(path)?;
     let root = path.parent().unwrap_or(Path::new("."));
-    let (bundle, guarantees) = Source::new(&contract, root).certora_domain(accept_bounded_i128)?;
-    let report = run_prover(&bundle, accept_bounded_i128)?;
+    let (bundle, guarantees) = Source::new(&contract, root).certora_domain(bounded_i128)?;
+    let report = run_prover(&bundle)?;
     let lock_text = spec_lock(&guarantees, &report);
     if write_lock {
         let lock_path = path.with_extension("spec.lock");
@@ -700,11 +698,15 @@ impl HostRun {
     }
 }
 
+fn read_file(path: &Path) -> Result<Vec<u8>> {
+    fs::read(path).map_err(|e| format!("{}: {e}", path.display()))
+}
+
 fn read_reference(file: &Path) -> Result<Vec<u8>> {
-    let wasm = fs::read(file).map_err(err)?;
+    let wasm = read_file(file)?;
     wasmparser::Validator::new()
         .validate_all(&wasm)
-        .map_err(err)?;
+        .map_err(|e| format!("{}: {e}", file.display()))?;
     Ok(wasm)
 }
 
@@ -715,7 +717,7 @@ enum Proof {
     Proven(certora::ProveReport),
 }
 
-fn prove(bundle: Option<Result<certora::Bundle>>, o: &Options, errors: &mut Vec<String>) -> Proof {
+fn prove(bundle: Option<Result<certora::Bundle>>, errors: &mut Vec<String>) -> Proof {
     let Some(bundle) = bundle else {
         return Proof::NotRun;
     };
@@ -726,7 +728,7 @@ fn prove(bundle: Option<Result<certora::Bundle>>, o: &Options, errors: &mut Vec<
             return Proof::EmissionFailed(msg);
         }
     };
-    match run_prover(&bundle, o.accept_bounded_i128) {
+    match run_prover(&bundle) {
         Ok(report) => Proof::Proven(report),
         Err(msg) => {
             errors.push(msg);
@@ -943,7 +945,7 @@ pub fn verify(path: &Path, o: &Options) -> Result<()> {
         errors.push(msg);
     }
     // Keep independent proof evidence even if local checks failed.
-    let proof = prove(bundle, o, &mut errors);
+    let proof = prove(bundle, &mut errors);
     let spec_lock = check_spec_lock(path, &guarantees, &proof, &mut errors);
     if let Proof::Proven(report) = &proof
         && let Some(id) = &host.evidence.refuted

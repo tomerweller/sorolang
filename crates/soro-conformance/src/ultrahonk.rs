@@ -25,7 +25,7 @@ pub(super) const STOCK: [(&str, &str); 4] = [
         "bc3d6da9d44b1b7fc88ae4ebd4cebe6cdc5744c58ef78f2febe9b2e088f3774f",
     ),
 ];
-const CIRCUITS: &[&str] = &[
+pub(super) const CIRCUITS: &[&str] = &[
     "simple_circuit",
     "small_circuit",
     "fib_chain",

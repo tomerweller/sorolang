@@ -43,7 +43,7 @@ changes in Rust ceilings. All other fields are unchanged.
 | Persistent rent divided by 12 | 0 | 11 |
 
 For `create_pair`, both hosts extend the same protocol 30 Soro pair
-`6654dfb4f4079d3e15c0542e83fe0dc67cf5cf76d3509042d204d22dc87e30a3`
+`764c3087146d01187b7730695bf05cc7fb241880d58b45bfaa666245f78a84db`
 from ledger 4,095 to 518,400. The frozen persistent rent ledger-byte limit
 falls from 156,656,608,785 to 123,815,663,010. Pinning it independently
 catches growth in the shared fixture even if both live costs rise together.

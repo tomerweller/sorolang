@@ -116,7 +116,7 @@ fn runs(
 ) {
     let mut stack: Vec<bool> = vec![];
     let mut operands = 0;
-    let mut scopes: Vec<(usize, Option<bool>)> = vec![];
+    let mut scopes: Vec<usize> = vec![];
     let mut names: Vec<u32> = vec![];
     let mut inputs: Vec<u32> = vec![];
     let mut assigned: Vec<u32> = vec![];
@@ -136,27 +136,21 @@ fn runs(
             operands += 1;
             true
         };
-        let floor = scopes.last().map_or(0, |s| s.0);
+        let floor = scopes.last().copied().unwrap_or(0);
         match op {
-            Op::Wasm(I::If(ty)) => {
+            Op::Wasm(I::If(BlockType::Empty)) => {
                 if !pop(&mut stack, floor, false) {
                     return;
                 }
-                let result = match ty {
-                    BlockType::Empty => None,
-                    BlockType::Result(t) => Some(*t == I64),
-                    _ => return,
-                };
-                scopes.push((stack.len(), result));
+                scopes.push(stack.len());
             }
             Op::Wasm(I::Else | I::End) => {
-                let Some(&(height, result)) = scopes.last() else {
+                let Some(&height) = scopes.last() else {
                     return;
                 };
                 stack.truncate(height);
                 if matches!(op, Op::Wasm(I::End)) {
                     scopes.pop();
-                    stack.extend(result);
                 }
             }
             Op::Wasm(I::Unreachable) if !scopes.is_empty() => {}

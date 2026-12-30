@@ -1691,6 +1691,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "soroban-env-common",
+ "soroban-env-host",
  "wasm-encoder",
  "wasmparser 0.264.0",
 ]

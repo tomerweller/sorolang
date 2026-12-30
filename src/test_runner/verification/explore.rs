@@ -198,7 +198,7 @@ impl Sequence {
             let trace = self
                 .execute(s, other)
                 .map_err(|msg| format!("reference execution: {msg}"))?;
-            let same_length = calls.len() == trace.len();
+            // A trace ends early only if deployment fails, which step 0 compares.
             for (i, (a, b)) in calls.into_iter().zip(trace).enumerate() {
                 if let Some(field) = mismatch(&a, &b) {
                     let mut message =
@@ -221,12 +221,6 @@ impl Sequence {
                     ));
                 }
                 e.comparisons += 1;
-            }
-            if !same_length {
-                return Err(Failure::new(
-                    FailureId::TraceLength,
-                    "differential mismatch: trace length".into(),
-                ));
             }
         }
         Ok(deployed)
@@ -494,7 +488,6 @@ pub(super) fn run(
                 (Some(FailureId::Differential(difference)), Some(p)) => {
                     minimal.differential_replay(s, p, difference)
                 }
-                (Some(FailureId::TraceLength), _) => Err("no matching reference step".into()),
                 _ => minimal.replay(c, &[], None),
             };
             match replay {

@@ -219,7 +219,10 @@ the explicit `[500, 100, 15000]` in the Stellar `ttl` tests and PageBook's
 `admin_caps_authorization_and_ttl` scenario. Six Soro fixtures changed
 executable hashes: the atomic swap, multisig account and factory, Aquarius
 pool, Governor voting token and Reflector Beam. Their new hashes are included
-wherever the SDK uses those fixtures. The reader lists the expected and
+wherever the SDK uses those fixtures. A compiler change that alters a
+fixture's hash also moves its entry in the ledger snapshots. Before updating
+the digest, restore the old hashes and entry order in the new observations
+and check that they reproduce the old pin. The reader lists the expected and
 observed digest for every changed group and profile. Review the expanded
 observations against the earlier run and the test source before changing
 a pin. Report generation leaves these digests untouched.
@@ -594,16 +597,16 @@ controls never replace the full comparison for the inventory path.
 ## Contract build times
 
 <!-- build-times -->
-Median Rust/Soro rebuild time: **157×** across 5 Stellar examples.
-Measured [Soro `547042f`](https://github.com/tomerweller/sorolang/tree/547042fcf7ac283fb9197f63600aac5a25d798b5) on Linux (AMD Ryzen 9 9950X 16-Core Processor), Rust 1.95.0, Stellar CLI 30.0.1 and Soroban SDK 30.0.0.
+Median Rust/Soro rebuild time: **131×** across 5 Stellar examples.
+Measured [Soro `953512a`](https://github.com/tomerweller/sorolang/tree/953512a73359a07f9f774291de2dad40508a77d8) on Linux (Intel(R) Xeon(R) Processor @ 2.60GHz), Rust 1.95.0, Stellar CLI 30.0.1 and Soroban SDK 30.0.0.
 
 | Contract | Renamed export | Soro (ms) | Rust SDK (ms) | Rust / Soro |
 | --- | --- | ---: | ---: | ---: |
-| increment | `increment` | 0.913 | 153.185 | 168× |
-| atomic_swap | `swap` | 1.083 | 170.099 | 157× |
-| token | `mint` | 2.630 | 278.379 | 106× |
-| liquidity_pool | `deposit` | 4.165 | 257.983 | 62× |
-| timelock | `claim` | 1.436 | 228.714 | 159× |
+| increment | `increment` | 2.779 | 364.499 | 131× |
+| atomic_swap | `swap` | 2.940 | 408.192 | 139× |
+| token | `mint` | 6.018 | 660.732 | 110× |
+| liquidity_pool | `deposit` | 9.601 | 625.061 | 65× |
+| timelock | `claim` | 3.761 | 566.154 | 151× |
 <!-- /build-times -->
 
 Each row compares the median wall time of **12 identical export renames per
@@ -710,7 +713,7 @@ and all 16 resource fields for every operation in each inventory. The
 [frozen limits](soroswap-limits.json) are the field-by-field [SDK 30 minima](soroswap-sdk30.md) at
 `2adfed2e30cdc37a9d783509be3f89c84b7a1186` with source-account deployments
 and protocol-30 pair fixture SHA-256
-`6654dfb4f4079d3e15c0542e83fe0dc67cf5cf76d3509042d204d22dc87e30a3`.
+`764c3087146d01187b7730695bf05cc7fb241880d58b45bfaa666245f78a84db`.
 The [CI verifier](check_soroswap.py) checks the limits file's SHA-256
 before reading any ceilings. The three inventories must agree on the full
 host observations for every deployment, method and linker probe.
@@ -1002,17 +1005,11 @@ package's validator tests. Eight package scenarios use only `verify`,
 `canonicalize_key` or `batch_canonicalize_key` and run on the production
 pair. Thirteen others call private flag, type or challenge validators.
 
-After replay, run `python3 conformance/oz_fixtures.py` to list the SDK
-source, setup, Soro profile and method surface for each of these package
-scenarios. The report distinguishes helper calls from calls to published
+Some package scenarios call helpers directly; others call published
 methods under different initial conditions. An empty multisig account,
 direct storage writes, package-specific authorization, and an RWA host
 without its production constructor are not equivalent to deploying the
-published contracts. Signed probe callbacks and direct `__check_auth`
-calls are listed separately. Storage seeds, explicit cross-contract calls
-and ordered mock expectations identify additional setup needed for replay.
-Only rows marked `production` in this report run without a fixture in the
-paired inventory.
+published contracts.
 
 Other package-level tests, standalone fuzz targets and doctests are outside
 these inventories. Passing the replay does not establish ABI or behavioral

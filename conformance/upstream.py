@@ -51,17 +51,17 @@ REPOS = ("stellar", "oz")
 VOTES = "packages/governance/votes"
 
 
-def _unique(pairs):
+def unique(pairs):
     result = {}
     for k, v in pairs:
         if k in result:
-            raise ValueError(f"duplicate pin key: {k}")
+            raise ValueError(f"duplicate {k}")
         result[k] = v
     return result
 
 
 def load_pins():
-    data = json.loads((ROOT / "conformance/pins.json").read_text(), object_pairs_hook=_unique)
+    data = json.loads((ROOT / "conformance/pins.json").read_text(), object_pairs_hook=unique)
     return {k: tuple(v) for k, v in data["repos"].items()}, dict(data["sha256"])
 
 
