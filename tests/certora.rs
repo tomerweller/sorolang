@@ -787,7 +787,6 @@ fn invariant_uncovered_entry_is_reported_and_required_fails_closed() {
         &ProveOptions {
             jar: Some(Path::new("Cargo.toml").to_path_buf()),
             timeout_secs: 5,
-            ..Default::default()
         },
     )
     .unwrap_err();
@@ -812,7 +811,6 @@ fn all_skipped_bundle_fails_closed_and_quick_preserves_host_report() {
         &ProveOptions {
             jar: Some(Path::new("Cargo.toml").to_path_buf()),
             timeout_secs: 5,
-            ..Default::default()
         },
     )
     .unwrap_err();

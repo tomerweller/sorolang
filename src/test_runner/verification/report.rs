@@ -62,7 +62,7 @@ impl Proof {
             return (CHECKED, None);
         }
         if report.partial_claims.contains(&row.id) {
-            (PARTIAL, reason.or(Some("the whole bundle uses the bounded i128 domain [-2^48, 2^48]; rerun with --bounded-i128 to accept this assumption")))
+            (PARTIAL, reason)
         } else {
             (UNMODELED, reason)
         }

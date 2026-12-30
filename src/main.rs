@@ -149,7 +149,7 @@ fn run() -> Result<(), String> {
             return Ok(());
         }
         let mut verify = host.unwrap_or_default();
-        verify.accept_bounded_i128 = bounded;
+        verify.bounded_i128 = bounded;
         verify.deployment = match (deployment, contract_id) {
             (None, None) => None,
             (Some(path), Some(id)) => Some(Deployment::new(path, &id)?),

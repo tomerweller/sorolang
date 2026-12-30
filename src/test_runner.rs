@@ -1536,8 +1536,7 @@ impl<'a> Suite<'a> {
         // imports and expanded policy guards used for this release.
         let expanded = (options.mode == verification::Mode::Deep).then(|| source.clone());
         let ir = crate::ir::check(source).map_err(diagnostic)?;
-        let release =
-            crate::certora::Release::new(ir, options.accept_bounded_i128).map_err(diagnostic)?;
+        let release = crate::certora::Release::new(ir, options.bounded_i128).map_err(diagnostic)?;
         let inspected = inspect(&release, &sources);
         let (program, guarantees) = Program::from_release(release);
         let mut fixtures = BTreeMap::new();
