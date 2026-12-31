@@ -183,9 +183,10 @@ pub(super) fn resolve_test(test: &mut TestCase, c: &Contract) {
 }
 
 fn resolve(e: &mut Expr, c: &Contract, slots: &mut BTreeSet<&str>) {
-    // A contract method wins a name collision. Explicit env:: remains unambiguous.
-    let public_method = |name: &str| {
-        c.functions.iter().any(|f| f.public && f.name == name)
+    // The contract wins a name collision. Explicit env:: remains unambiguous.
+    let declared = |name: &str| {
+        c.constructs(name)
+            || c.functions.iter().any(|f| f.public && f.name == name)
             || c.exports.iter().any(|export| {
                 c.modules.get(&export.module).is_some_and(|(module, _, _)| {
                     export
@@ -208,7 +209,7 @@ fn resolve(e: &mut Expr, c: &Contract, slots: &mut BTreeSet<&str>) {
             name,
             scope: CallScope::Local,
             args,
-        } if test_helpers::is_test_helper(name) && !public_method(name) => {
+        } if test_helpers::is_test_helper(name) && !declared(name) => {
             let args = std::mem::take(args);
             *e = Expr::env(e.at, name, args);
         }
@@ -254,7 +255,7 @@ fn resolve(e: &mut Expr, c: &Contract, slots: &mut BTreeSet<&str>) {
     // The test host receives just the wrapped value (or Void for `none`).
     let context = |arg: &mut Expr, ty: &Type| {
         let mode = crate::ir::LiteralContext::Test {
-            some_is_method: public_method("some"),
+            some_is_declared: declared("some"),
         };
         crate::ir::context(arg, ty, mode);
     };
@@ -300,7 +301,7 @@ fn resolve(e: &mut Expr, c: &Contract, slots: &mut BTreeSet<&str>) {
             name,
             scope: CallScope::Local,
             args,
-        } if name == "some" && args.len() == 1 && !public_method("some") => {
+        } if name == "some" && args.len() == 1 && !declared("some") => {
             *e = args.remove(0);
         }
         ExprKind::NamespacedCall {

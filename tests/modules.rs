@@ -269,6 +269,36 @@ fn parent_docs_win_when_a_module_shares_a_type() {
 }
 
 #[test]
+fn declared_constructors_win_over_test_helpers() {
+    let dir = Scratch::new("constructors");
+    std::fs::write(
+        dir.join("child.soro"),
+        "contract Child { event store('s') { n: u32 } pub fn log(n: u32) { emit store(n) } }",
+    )
+    .unwrap();
+    let source = r#"
+        contract C {
+            module child = "./child"()
+            policy child { always: log }
+            event deploy('d') { n: u32 }
+            event some('o') { n: u32 }
+            struct target { n: u32 }
+            struct hex(String)
+            pub fn go() { emit deploy(1); emit some(2); child.log(3) }
+            pub view fn record(t: target, h: hex) -> u32 { return t.n }
+        }
+        test "constructors" {
+            go()
+            assert events == [deploy(1), some(2), store(3)]
+            assert record(target(n: 4), hex("ff")) == 4
+            assert env::hex("ff").length == 1
+        }"#;
+    let path = dir.join("main.soro");
+    std::fs::write(&path, source).unwrap();
+    assert_eq!(soro::run_test_file(&path).unwrap(), 1);
+}
+
+#[test]
 fn groups_cannot_shadow_reexported_methods() {
     let root = Scratch::new("module");
     std::fs::write(
