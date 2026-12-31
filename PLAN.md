@@ -12,7 +12,7 @@ Use native WASM locals internally when appropriate. Validate and encode Soroban 
 
 ### Verification-ready architecture ([#1](https://github.com/tomerweller/sorolang/issues/1))
 
-Guarantees are extracted from structured, typed contract IR **before** stack lowering or optimization, then proven on the unmodified release WASM with Certora Prover. Ordinary builds do not require the prover. Developers write specifications in native `spec` blocks. `soro verify` proves them and compares the result with the `.spec.lock` baseline; `soro emit-certora` writes the rule bundle and its assumptions. Soro first prototyped a Lean 4 model backend and replaced it with Certora. See [semantic rules, proof boundaries and the retired Lean proofs](spec/verification.md).
+Guarantees are extracted from structured, typed contract IR **before** stack lowering or optimization, then proven on the unmodified release WASM with Certora Prover. Ordinary builds do not require the prover. Developers write specifications in native `spec` blocks. `soro verify` proves them and compares the result with the `.spec.lock` baseline; `soro emit-certora` writes the rule bundle and its assumptions. Soro first prototyped a Lean 4 model backend and replaced it with Certora. See [semantic rules, proof boundaries and known gaps](spec/verification.md).
 
 Keep checked operators, conditional branches, ledger reads, writes and deletes, TTL, both authorization forms, checks, events and both call forms distinct in the IR. Report unsupported nodes and assumptions; never silently approximate a proof. Extend rule coverage alongside new IR features, and list unmodeled claims instead of counting them as proven.
 
@@ -30,7 +30,7 @@ Outstanding: full nested ABI validation, [recoverable calls](docs/src/content/do
 - [x] Register and execute it on the official Soroban host.
 - [x] Deploy the same artifact to Stellar testnet and invoke via Stellar CLI. Record network, artifact hash, contract ID and transaction evidence.
 
-Constant contract evidence: [host and specification tests](tests/contract.rs) pass with `cargo test --locked`. `cargo run --locked --example answer` emits SHA-256 `7fde1d40dff67a506be26d73b64328ae0c6f9deb7fe29cc01bc37721a86c1700`.
+Constant contract: a hand-encoded module returning 42, SHA-256 `7fde1d40dff67a506be26d73b64328ae0c6f9deb7fe29cc01bc37721a86c1700`. The compiler has since replaced its emitter.
 
 Stellar CLI 30.0.1, testnet protocol 30: [uploaded unchanged](https://stellar.expert/explorer/testnet/tx/edfa308ee7a11f83fb94d2c4ee8eca6da4a73e731040bc250dd8d1102d192637) with `--optimize=false`, [deployed](https://stellar.expert/explorer/testnet/tx/ce02d554b34d5a38350c2c93f3c039247c8330837978d11cd5643ccf66c44679) as `CCUOXVPFBP4TZ4W6Z3AZJMVPVCSUJ3L2AQERNZQ3CREUVMVML6ZLCFHO`, and [invoked](https://stellar.expert/explorer/testnet/tx/ac18950c1e887c42145a51d6bb252d5e8845aed2317263208f610c82dc4d55df) with `--send=yes`. Result: `42`.
 

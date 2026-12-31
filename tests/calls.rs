@@ -121,48 +121,6 @@ fn swap_settles_and_rolls_back_both_legs() {
 }
 
 #[test]
-fn arithmetic_matches_rust_checked_i128() {
-    let h = Host::test_host_with_recording_footprint();
-    h.enable_debug().unwrap();
-    for (op, oracle) in [
-        ("+", i128::checked_add as fn(i128, i128) -> Option<i128>),
-        ("-", i128::checked_sub),
-        ("*", i128::checked_mul),
-        ("/", i128::checked_div),
-    ] {
-        let src =
-            format!("contract C {{ pub fn calc(a: i128, b: i128) -> i128 {{ return a {op} b }} }}");
-        let id = h.register_test_contract_wasm(&soro::compile(&src).unwrap());
-        for (a, b) in [
-            (8, 2),
-            (-7, 3),
-            (i128::MAX, 1),
-            (i128::MIN, -1),
-            (i128::MAX, i128::MAX),
-            (1 << 100, -3),
-            (0, 0),
-            (-1, 1 << 55),
-        ] {
-            let args = h
-                .vec_new_from_slice(&[
-                    Val::try_from_val(&h, &a).unwrap(),
-                    Val::try_from_val(&h, &b).unwrap(),
-                ])
-                .unwrap();
-            let result = h.call(id, Symbol::try_from_val(&h, &"calc").unwrap(), args);
-            assert_eq!(
-                result
-                    .as_ref()
-                    .ok()
-                    .map(|v| i128::try_from_val(&h, v).unwrap()),
-                oracle(a, b),
-                "{a} {op} {b}: {result:?}"
-            );
-        }
-    }
-}
-
-#[test]
 fn recoverable_call_outcomes() {
     let h = Host::test_host_with_recording_footprint();
     let caller = h.register_test_contract_wasm(

@@ -1,11 +1,11 @@
 ---
 import { operations } from '../../../conformance/benchmarks.json';
 import { speedup, ms } from '../../../conformance/build_times.json';
-import { summary, modules, lines, blendCpu, nativeCount } from '../../../conformance/status.json';
+import { summary, artifacts, lines, blendCpu, nativeCount } from '../../../conformance/status.json';
 const stats = [
   [speedup, 'Faster rebuilds', `${Object.keys(ms).length} examples · warm cache`],
-  [summary.modules, 'Smaller deployable WASM', `${Object.keys(modules).length} cases`],
-  [summary.core, 'Smaller core WASM', `${Object.keys(modules).length} cases`],
+  [summary.modules, 'Smaller deployable WASM', `${Object.keys(artifacts).length} cases`],
+  [summary.core, 'Smaller core WASM', `${Object.keys(artifacts).length} cases`],
   [summary.cpu, 'Fewer CPU instructions', `${Object.values(operations).flatMap(Object.keys).length + Object.keys(blendCpu).length + nativeCount} calls`],
   [summary.lines, 'Fewer source lines', `${Object.keys(lines).length} cases`],
 ];

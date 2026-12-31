@@ -69,7 +69,7 @@ def needs_differential(path):
     if p.parts[0] == "tests":
         return path in {
             "tests/conformance.rs", "tests/correctness.rs",
-            "tests/verification.rs", "tests/language.rs", "tests/calls.rs",
+            "tests/language.rs", "tests/calls.rs",
         } or path.startswith(("tests/correctness/", "tests/fixtures/", "tests/support/"))
     return p.parts[0] == "correctness" and p.suffix == ".py"
 

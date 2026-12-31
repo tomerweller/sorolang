@@ -26,7 +26,7 @@ mod test_runner;
 pub use soro_compiler::wasm_bytes;
 pub use soro_compiler::{
     PROTOCOL, STANDARD, Source, TEST_HELPERS, Type, analyze, builtin_signatures, certora, compile,
-    constant_contract, emit_certora, format_source, guarantees, publish,
+    emit_certora, format_source, guarantees, publish,
 };
 #[doc(hidden)]
 pub use test_runner::harness;

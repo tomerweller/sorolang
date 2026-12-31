@@ -511,20 +511,20 @@ the [host test](../examples/swap/swap.test.soro) checks rollback with two
 real asset contracts. These rules cannot bind a deployed address to code
 or establish the behavior of arbitrary callbacks or custom token contracts.
 
-## Retired handwritten Lean proofs vs. Certora replacements and gaps
+## Known gaps
 
-When Soro replaced Lean with Certora Prover 8.22.0, three handwritten `.spec.lean`
-companion files (which reasoned over the pre-WASM typed Lean model rather than
-compiled WASM) were retired. The table below tracks each retired guarantee,
-what currently replaces it, and where formal proof coverage has an open gap:
+These properties have no proof. Host tests cover some of them.
 
-| Retired file & theorems | What replaces it today | Open formal gap (Certora 8.22.0) |
-| --- | --- | --- |
-| `examples/openzeppelin/fungible_pausable/fungible_pausable.spec.lean`: per-method functional specs (`mint`, `transfer`, `transfer_from`, `burn`, `burn_from`, `approve`, `pause`, `unpause`, `balance`, `total_supply`, `paused`, constructor), pause policies, `total_supply() >= 0` (`prove_initial` + `prove_keep_*`) | Rules check the nine pause policy error codes, method postconditions, events, reachability and `total_supply() >= 0` across full-width inputs and snapshots. | Allowance expiry and ledger-wide supply accounting need separate evidence. |
-| `examples/openzeppelin/fungible_pausable/fungible_pausable.spec.lean`: `Backed` / `Sound` (`deployment_sound`, `preserves_supply`: sum of all map balances equals `total_supply`) and `OzFungible.Linked.conforms` (linked cross-contract storage specification) | Separate successful-call rules check pointwise conservation: mint credits, burns debit and transfers move the same amount between distinct accounts. Self-transfers preserve every balance. An arbitrary `who` observes unchanged balances elsewhere, including a distinct spender. Includes delegated calls; direct transfers use plain `Address` recipients only. Supply deltas and transfer supply framing remain separate method checks. | The one-step checks leave deployment, map sums, allowance expiry and linked conformance open. Muxed-address projections are symbolic. Stateful host fuzzing (`tests/correctness.rs` `token_model`) samples multi-step conservation. |
-| `examples/swap/swap.spec.lean`: `fair_exchange` | Price bounds, refunds, scoped authorizations and both linked transfer legs for positive u32 amounts and distinct parties and assets. | Arbitrary callees and callbacks require host tests. |
-| `Swap.openzeppelin`, `network_exchange` | Linked execution checks the actual caller and both compiled token instances on the deployment above. | Network code identity, arbitrary routing and general initial balances remain open. |
-| `Swap.atomic` | Linked errors restore both token namespaces and events. The asset-contract test checks the host's behavior. | The linked model implements frame rollback; this does not prove the network implementation. |
-| `Swap.preserves_ready`, `repeat_ready` | No corresponding proof. | Neither deployment stability nor preservation of transfer laws across one or repeated swaps is modeled. |
-| `single_offer.spec.lean`: `withdraw` | Successful withdrawal requires permission for the pre-state `current.seller`. The [SingleOffer lock](../examples/soroban-examples/single_offer/single_offer.spec.lock) also checks that permission on price updates, seller permission on creation, buyer permission on trade and positive input prices on creation and update. | `withdraw` has no local sign check. The retired nonnegative amount and balance delta relied on a token law. Certora does not model `Token.transfer`; `single_offer.test.soro` checks one invocation and both resulting balances on the host. |
-| `correctness/Primitives.lean`: `roundtrip`, `canonical`, `checkedAdd`, `checkedSub`, `immediate` | Replaced directly by 5 Certora bitvector (`-smt_useBV`) rules in `tests/certora.rs` (`certora_proves_soroban_tag_primitives`). | Mathematical-integer `halves` (`(x / 2^64) * 2^64 + x % 2^64 = x`) is an algebraic identity rather than a WASM instruction check; `i128` limb reconstruction is differentially tested across 1,000,000 ABI calls (`tests/correctness.rs` `primitives`). |
+- **Pausable token**: allowance expiry, deployment soundness and the sum of
+  all balances equaling `total_supply`. Rules check conservation for one call
+  at a time and between the accounts it touches; `token_model` in
+  `tests/correctness.rs` samples multi-step histories on the host.
+- **Swap**: general initial balances, arbitrary callees and callbacks, the
+  code behind a network address, and repeated swaps. Linked rules model
+  invocation rollback; they do not prove the network's implementation of it.
+- **SingleOffer**: `withdraw` does not check the sign of its amount, and
+  Certora does not model `Token.transfer`. `single_offer.test.soro` checks one
+  withdrawal and both resulting balances.
+- **`i128` encoding**: `certora_proves_soroban_tag_primitives` proves the
+  immediate forms. Reconstruction from two 64-bit words is compared with Rust
+  over generated ABI calls (`primitives` in `tests/correctness.rs`).

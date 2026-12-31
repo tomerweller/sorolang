@@ -9,7 +9,7 @@ import Samples from '../../components/Samples.astro'
 import Explorer from '../../components/Explorer.astro'
 import { number } from '../../components/benchmarks'
 import { operations } from '../../../../conformance/benchmarks.json'
-import { blendCpu, core } from '../../../../conformance/status.json'
+import { artifacts, blendCpu } from '../../../../conformance/status.json'
 import { ms, speedup } from '../../../../conformance/build_times.json'
 
 How long does a contract take to rebuild, how much WebAssembly do you deploy, and how much work does each call do?
@@ -20,7 +20,7 @@ The rebuild comparison covers {Object.keys(ms).length} Stellar examples on one w
 
 **Deployable WASM** counts the complete file. **Core WASM** counts the eight-byte header and all standard sections, including types, imports, exports, code and data, with their original IDs and encoded lengths. It excludes every custom section, including its name and framing. Core is a size measurement only; deploy the complete file.
 
-Both size medians use the same {Object.keys(core).length} cases and the same binaries. For each measure we take the median of `(Rust − Soro) / Rust`. Soro’s core is larger in {Object.values(core).filter(([s, r]) => s > r).length} cases. [See all pairs, custom sections and contract specs](https://github.com/tomerweller/sorolang/blob/main/conformance/SIZES.md).
+Both size medians use the same {Object.keys(artifacts).length} cases and the same binaries. For each measure we take the median of `(Rust − Soro) / Rust`. Soro’s core is larger in {Object.values(artifacts).filter(({ core: [s, r] }) => s > r).length} cases. [See all pairs, custom sections and contract specs](https://github.com/tomerweller/sorolang/blob/main/conformance/SIZES.md).
 
 ## Contract build times
 

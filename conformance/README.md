@@ -59,9 +59,8 @@ Host comparisons always use complete modules.
 The optimized Rust logging example checks the symbol but omits the diagnostic.
 Soro retains the logging host call and message; the native test checks its payload.
 
-In both JSON snapshots `modules` and `core` give the paired bytes for each
-median, Soro first. `artifacts` includes all measured cases, even outside
-the headlines: `full = core + custom`, with `contractspecv0` reported as a
+In both JSON snapshots `artifacts` gives the paired bytes for each module,
+Soro first: `full = core + custom`, with `contractspecv0` reported as a
 subset of `custom`. `sha256` pairs an ordered list of Soro module hashes
 with the Rust file hash. Replay measures production modules before test adaptations
 and atomically publishes `target/replay/<run>/<suite>/sizes.jsonl` after each

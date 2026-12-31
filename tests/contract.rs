@@ -1385,33 +1385,6 @@ fn event_declarations_enforce_the_published_shape() {
 }
 
 #[test]
-fn constant_exports_must_be_callable_host_symbols() {
-    for name in ["a-b", "é", "a\0b", "__reserved", &"a".repeat(33)] {
-        assert!(soro::constant_contract(name, 42).is_err(), "{name:?}");
-    }
-    let name = "a_012345678901234567890123456789";
-    assert_eq!(name.len(), 32);
-    let host = Host::test_host_with_recording_footprint();
-    let wasm = soro::constant_contract(name, 42).unwrap();
-    let id = host.register_test_contract_wasm(&wasm);
-    let symbol = Symbol::try_from_val(&host, &name).unwrap();
-    let value = host.call(id, symbol, host.vec_new().unwrap()).unwrap();
-    assert_eq!(u32::try_from_val(&host, &value).unwrap(), 42);
-}
-
-#[test]
-fn host_executes_tagged_u32_exports() {
-    for value in [42, 0, u32::MAX] {
-        let wasm = soro::constant_contract("answer", value).unwrap();
-        let host = Host::test_host_with_recording_footprint();
-        let address = host.register_test_contract_wasm(&wasm);
-        let name = Symbol::try_from_val(&host, &"answer").unwrap();
-        let result = host.call(address, name, host.vec_new().unwrap()).unwrap();
-        assert_eq!(u32::try_from_val(&host, &result).unwrap(), value);
-    }
-}
-
-#[test]
 fn u32_power_of_two_literals_eliminate_division_and_remainder() {
     fn div_rem_counts(source: &str) -> (usize, usize) {
         let wasm = soro::compile(source).unwrap();
@@ -1538,17 +1511,6 @@ fn packing_folded_casts_uses_only_word_and_object_imports() {
             "fails(low(1u64)) != unit",
         );
     assert_eq!(soro::run_tests(&negative).unwrap(), 1);
-}
-
-#[test]
-fn client_can_read_the_exported_signature() {
-    let wasm = soro::constant_contract("answer", 42).unwrap();
-    let [ScSpecEntry::FunctionV0(f)] = &spec_entries(&wasm)[..] else {
-        panic!("expected one function specification");
-    };
-    assert_eq!(f.name.0.as_slice(), b"answer");
-    assert!(f.inputs.is_empty());
-    assert_eq!(f.outputs.as_slice(), &[ScSpecTypeDef::U32]);
 }
 
 #[test]

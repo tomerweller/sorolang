@@ -105,7 +105,7 @@ Omit `--quick` to add randomized histories, Certora proofs and baseline comparis
 
 ## Working on Soro
 
-The compiler is written in Rust. Run `cargo test --locked --workspace` from the repository root, then [choose local checks for your change](tests/README.md#choose-local-checks). To inspect a minimal example of direct WASM generation, run `cargo run --locked --example answer` and examine `answer.wasm`.
+The compiler is written in Rust. Run `cargo test --locked --workspace` from the repository root, then [choose local checks for your change](tests/README.md#choose-local-checks).
 
 | Area | Where to work |
 | --- | --- |

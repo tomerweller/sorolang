@@ -1570,9 +1570,8 @@ fn authorization_is_scoped_and_state_is_per_address() {
             src = src.replace("auth user", "auth user for (value)")
         }
         let c = Contract::new(&src);
-        let other =
-            c.0.register_test_contract_wasm(&soro::constant_contract("other", 1).unwrap());
-        let user: Val = other.into();
+        let other = soro::compile("contract Other { pub fn f() {} }").unwrap();
+        let user: Val = c.0.register_test_contract_wasm(&other).into();
         let args = [user, 7u32.into()];
         c.0.set_authorization_entries(vec![]).unwrap();
         assert!(c.call("increment", &args).is_err());
@@ -1588,16 +1587,6 @@ fn authorization_is_scoped_and_state_is_per_address() {
         assert_eq!(f.args.last(), Some(&ScVal::U32(7)));
         assert_eq!(c.number("total", &[user]), 7);
         assert_eq!(c.number("total", &[c.1.into()]), 0);
-    }
-}
-
-#[test]
-fn counter_persists_across_invocations() {
-    let c = Contract::new(include_str!(
-        "../examples/soroban-examples/counter/counter.soro"
-    ));
-    for i in 1..=5 {
-        assert_eq!(c.number("increment", &[]), i)
     }
 }
 

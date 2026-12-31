@@ -31,11 +31,13 @@ export function rows(metric: Metric) {
   if (metric === 'rebuild') {
     return Object.entries(ms).map(([key, values]) => ({ name: names[key as Case], values }));
   }
-  if (metric === 'modules' || metric === 'core' || metric === 'lines') {
-    return Object.entries(status[metric]).map(([key, values]) => ({
-      name: key.replace(/^examples\//, 'OZ / '),
-      values,
-    }));
+  const label = (key: string) => key.replace(/^examples\//, 'OZ / ');
+  if (metric === 'modules' || metric === 'core') {
+    const field = metric === 'modules' ? 'full' : 'core';
+    return Object.entries(status.artifacts).map(([key, row]) => ({ name: label(key), values: row[field] }));
+  }
+  if (metric === 'lines') {
+    return Object.entries(status.lines).map(([key, values]) => ({ name: label(key), values }));
   }
   const stellar = Object.entries(data.operations).flatMap(([key, calls]) =>
     Object.entries(calls).map(([op, stats]) => ({
@@ -45,7 +47,7 @@ export function rows(metric: Metric) {
   );
   const blend = metric === 'cpu' ? status.blendCpu : metric === 'memory' ? status.blendMemory : {};
   const native = metric === 'cpu' ? Object.entries(status.nativeCpu).map(([key, values]) => ({
-    name: key.replace(/^examples\//, 'OZ / ') + ' · worst ratio', values,
+    name: label(key) + ' · worst ratio', values,
   })) : [];
   return [...stellar, ...Object.entries<number[]>(blend).map(([name, values]) => ({name, values})), ...native];
 }
