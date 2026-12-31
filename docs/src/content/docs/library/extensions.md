@@ -16,6 +16,11 @@ Review the public methods and required hooks before composing extensions. A miss
 ```soro api=openzeppelin/access_control
 ```
 
+`manager` supplies the `authorize(operator)` hook for contracts whose operators hold the `manager` role. Import it with `access_control`.
+
+```soro api=openzeppelin/manager
+```
+
 Use `fixed_roles` when the constructor assigns all roles and callers only need membership checks. It shares the membership ledger with the full access-control implementation.
 
 ```soro api=openzeppelin/fixed_roles
@@ -161,6 +166,11 @@ The multisig extension uses the SDK account schemas and signer checks. The const
 ```
 
 ```soro api=openzeppelin/rwa_token
+```
+
+`rwa_token` and `identity_verifier` share these errors:
+
+```soro api=openzeppelin/rwa_errors
 ```
 
 ```soro api=openzeppelin/compliance

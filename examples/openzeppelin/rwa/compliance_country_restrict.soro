@@ -18,10 +18,7 @@ contract CountryRestrict {
         country_rules.init()
     }
     pub view fn name() -> String { return "CountryRestrictModule" }
-    fn authorize(operator: Address) {
-        check is_some(has_role(operator, 'manager')) else AccessControlError.Unauthorized
-        auth operator
-    }
+    use "openzeppelin/manager"
     pub fn set_identity_registry_storage(token: Address, irs: Address, operator: Address) {
         authorize(operator)
         country_rules.set_registry(token, irs)

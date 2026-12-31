@@ -92,6 +92,24 @@ fn numeric_storage_keys_are_bare_u32s() {
 }
 
 #[test]
+fn functions_cannot_reuse_a_type_or_event_name() {
+    for declaration in [
+        "struct ping { n: u32 }",
+        "union ping { A(u32), B }",
+        "event ping('p') { n: u32 }",
+    ] {
+        let source =
+            format!("contract C {{ {declaration} pub fn ping(n: u32) -> u32 {{ return n }} }}");
+        assert!(
+            soro::compile(&source)
+                .unwrap_err()
+                .contains("function conflicts with"),
+            "{source}"
+        );
+    }
+}
+
+#[test]
 fn storage_keys_reserve_names_per_class_across_declarations_and_fixtures() {
     for (first, second) in [
         ("a: u32", "b: u32 key 'a'"),

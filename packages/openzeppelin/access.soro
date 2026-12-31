@@ -4,12 +4,6 @@ contract OzAccess {
     use "./role_membership"
     group RoleOperations { has_role, get_existing_roles, get_role_member_count, get_role_member, get_role_admin, grant_role, revoke_role, renounce_role, transfer_admin_role, accept_admin_transfer, set_role_admin, renounce_admin }
     group AccessControl { has_role, get_admin, get_existing_roles, get_role_member_count, get_role_member, get_role_admin, grant_role, revoke_role, renounce_role, set_role_admin, transfer_admin_role, accept_admin_transfer, renounce_admin }
-    errors RoleTransferError {
-        NoPendingTransfer = 2200,
-        InvalidLiveUntilLedger = 2201,
-        InvalidPendingAccount = 2202,
-        TransferExpired = 2203
-    }
     /// Event emitted when a role is revoked.
     event RoleRevoked('role_revoked') { topic role: Symbol, topic account: Address, caller: Address }
     /// Event emitted when a role admin is changed.
@@ -20,7 +14,6 @@ contract OzAccess {
     event AdminTransferCompleted('admin_transfer_completed') { topic new_admin: Address, previous_admin: Address }
     /// Event emitted when the admin role is renounced.
     event AdminRenounced('admin_renounced') { topic admin: Address }
-    struct PendingTransfer { address: Address, live_until_ledger: u32 }
     temporary pending: PendingTransfer key ['PendingAdmin']
     persistent managers[role: Symbol]: Symbol key ['RoleAdmin', role]
 
@@ -216,17 +209,7 @@ contract OzAccess {
         write managers[role] = admin_role
         emit RoleAdminChanged(role, old, admin_role)
     }
-    fn cancel(new: Address) {
-        let p = read pending else NoPendingTransfer
-        check p.address == new else InvalidPendingAccount
-        delete pending
-    }
-    fn nominate(new: Address, deadline: u32) {
-        check deadline <= max_live_until_ledger && deadline >= ledger_sequence else RoleTransferError.InvalidLiveUntilLedger
-        let ttl = deadline - ledger_sequence
-        write pending = PendingTransfer(address: new, live_until_ledger: deadline)
-        extend pending to ttl threshold ttl
-    }
+    use "./role_transfer"
     /// Initiates the admin role transfer.
     /// Admin privileges for the current admin are not revoked until the
     /// recipient accepts the transfer.

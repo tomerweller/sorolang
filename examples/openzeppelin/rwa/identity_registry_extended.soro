@@ -3,8 +3,5 @@
 contract IdentityRegistryExtended {
     use "openzeppelin/access_control"
     use "openzeppelin/registry_contract"
-    fn authorize(operator: Address) {
-        check is_some(has_role(operator, 'manager')) else AccessControlError.Unauthorized
-        auth operator
-    }
+    use "openzeppelin/manager"
 }

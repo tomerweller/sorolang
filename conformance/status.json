@@ -2571,11 +2571,11 @@
       12
     ],
     "examples/confidential/allowlist-policy": [
-      11,
+      8,
       36
     ],
     "examples/confidential/auditor": [
-      11,
+      8,
       29
     ],
     "examples/confidential/compliant-token": [
@@ -2587,7 +2587,7 @@
       97
     ],
     "examples/confidential/verifier": [
-      37,
+      34,
       39
     ],
     "examples/fee-forwarder-permissioned": [
@@ -2599,11 +2599,11 @@
       37
     ],
     "examples/fungible-allowlist": [
-      20,
+      17,
       55
     ],
     "examples/fungible-blocklist": [
-      19,
+      16,
       57
     ],
     "examples/fungible-capped": [
@@ -2687,7 +2687,7 @@
       36
     ],
     "examples/nft-royalties": [
-      28,
+      25,
       70
     ],
     "examples/nft-sequential-minting": [
@@ -2707,39 +2707,39 @@
       61
     ],
     "examples/rwa/claim-topics-and-issuers": [
-      11,
+      8,
       51
     ],
     "examples/rwa/compliance": [
-      15,
+      12,
       47
     ],
     "examples/rwa/compliance-country-allow": [
-      48,
+      45,
       72
     ],
     "examples/rwa/compliance-country-restrict": [
-      48,
+      45,
       72
     ],
     "examples/rwa/compliance-initial-lockup-period": [
-      11,
+      8,
       85
     ],
     "examples/rwa/compliance-max-balance": [
-      11,
+      8,
       89
     ],
     "examples/rwa/compliance-supply-limit": [
-      11,
+      8,
       67
     ],
     "examples/rwa/compliance-time-transfers-limits": [
-      11,
+      8,
       83
     ],
     "examples/rwa/compliance-transfer-allow": [
-      11,
+      8,
       66
     ],
     "examples/rwa/identity": [
@@ -2755,7 +2755,7 @@
       54
     ],
     "examples/rwa/token": [
-      26,
+      23,
       151
     ],
     "examples/sac-admin-generic": [
@@ -6096,7 +6096,7 @@
   "nativeCount": 3859,
   "summary": {
     "modules": "27.4%",
-    "lines": "64.3%",
+    "lines": "64.5%",
     "cpu": "29.1%",
     "core": "43.9%"
   }

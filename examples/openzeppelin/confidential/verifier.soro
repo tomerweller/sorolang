@@ -12,10 +12,7 @@ contract ConfidentialVerifierContract {
     init(admin: Address, manager: Address) {
         roles.init(admin, [manager], ['manager'], [] as [Address])
     }
-    fn authorize(operator: Address) {
-        check is_some(has_role(operator, 'manager')) else AccessControlError.Unauthorized
-        auth operator
-    }
+    use "openzeppelin/manager"
     pub fn register_verification_key(circuit_type: CircuitType, verification_key: Bytes, operator: Address) {
         authorize(operator)
         check !exists entries[circuit_type] else VerificationKeyAlreadyRegistered

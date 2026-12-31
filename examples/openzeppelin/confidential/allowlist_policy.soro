@@ -6,8 +6,5 @@ contract AllowlistPolicy {
     init(admin: Address, manager: Address) {
         roles.init(admin, [manager], ['manager'], [] as [Address])
     }
-    fn authorize(operator: Address) {
-        check is_some(has_role(operator, 'manager')) else AccessControlError.Unauthorized
-        auth operator
-    }
+    use "openzeppelin/manager"
 }

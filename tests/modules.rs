@@ -903,10 +903,11 @@ fn stellar_auth_context_is_independent_of_account_policies() {
 fn extensions_share_hooks_but_reject_collisions() {
     let example = include_str!("../examples/openzeppelin/confidential/auditor.soro");
     soro::compile(example).unwrap();
+    let hook = "use \"openzeppelin/manager\"";
     for broken in [
         example.replace("openzeppelin/auditor", "missing/auditor"),
-        example.replace("fn authorize", "fn missing"),
-        example.replace("fn authorize", "fn validate() {} fn authorize"),
+        example.replace(hook, ""),
+        example.replace(hook, &format!("fn validate() {{}} {hook}")),
     ] {
         assert!(soro::compile(&broken).is_err());
     }

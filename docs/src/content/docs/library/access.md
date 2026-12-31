@@ -31,3 +31,8 @@ Call `only_owner()` before protected work. Ownership transfer takes two invocati
 
 ```soro api=openzeppelin/access
 ```
+
+`ownable` and `access` share the pending transfer record, its errors and the rules for nominating and cancelling:
+
+```soro api=openzeppelin/role_transfer
+```

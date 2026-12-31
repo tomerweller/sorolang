@@ -10,8 +10,5 @@ contract Compliance {
         binder.init()
         roles.init(admin, [manager], ['manager'], [])
     }
-    fn authorize(operator: Address) {
-        check is_some(has_role(operator, 'manager')) else AccessControlError.Unauthorized
-        auth operator
-    }
+    use "openzeppelin/manager"
 }
