@@ -136,7 +136,7 @@ def snapshots(run):
     summary = {key: reduction(rows) for key, rows in metrics.items()}
     summary["core"] = reduction(core)
     print("core all", len(core), summary["core"], *map(sum, zip(*core.values())))
-    data = dict(modules=modules, core=core, artifacts=artifacts, lines=contracts.lines, blendCpu=cpu,
+    data = dict(artifacts=artifacts, lines=contracts.lines, blendCpu=cpu,
                 blendMemory=memory, nativeCpu=worst, nativeCount=len(native), summary=summary)
     report = [
         "# WASM sizes across Stellar, OpenZeppelin and Blend", "",

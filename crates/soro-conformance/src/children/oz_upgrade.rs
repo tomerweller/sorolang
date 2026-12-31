@@ -1181,20 +1181,12 @@ fn token_graph(expanded: bool) {
         bytes(&k_aud_s),
     );
 
-    // Build real RegisterData XDR from register_token public_inputs (Y = [0..64], PVK = [64..128]).
-    let y_bytes = &reg_pi[0..64];
-    let pvk_bytes = &reg_pi[64..128];
-    let reg_payload = sc_map(vec![("y", bytes(y_bytes)), ("pvk", bytes(pvk_bytes))]);
-    let reg_data = xdr_bytes(&sc_map(vec![
-        ("payload", reg_payload.clone()),
-        ("proof", bytes(&reg_proof)),
-    ]));
+    let register =
+        |pi: &[u8], proof: &[u8]| token_data(&pi[..128], 0, &[("y", 2), ("pvk", 2)], proof);
+    let reg_data = register(&reg_pi, &reg_proof);
     let mut bad_reg_proof = reg_proof.clone();
     bad_reg_proof[0] ^= 1;
-    let bad_reg_data = xdr_bytes(&sc_map(vec![
-        ("payload", reg_payload),
-        ("proof", bytes(&bad_reg_proof)),
-    ]));
+    let bad_reg_data = register(&reg_pi, &bad_reg_proof);
 
     // Negative controls through real token + auditor + verifier (ConfidentialTokenError::InvalidProof = 3506).
     run_op(
@@ -1250,36 +1242,19 @@ fn token_graph(expanded: bool) {
         ScVal::Void,
     );
 
-    // Build real WithdrawData XDR from withdraw_token public_inputs:
-    //   [0..64]   C_spend
-    //   [64..128] Y
-    //   [128..160] addr_f
-    //   [160..224] K_aud_s
-    //   [224..256] a (= 300)
-    //   [256..320] C_spend_new
-    //   [320..352] sigma
-    //   [352..384] b_tilde
-    //   [384..448] R_e
-    //   [448..480] b_tilde_aud_s
-    //   [480..512] r_tilde_aud_s
-    let wd_payload = sc_map(vec![
-        ("c_spend_new", bytes(&wd_pi[256..320])),
-        ("sigma", bytes(&wd_pi[320..352])),
-        ("b_tilde", bytes(&wd_pi[352..384])),
-        ("r_e_point", bytes(&wd_pi[384..448])),
-        ("b_tilde_aud_s", bytes(&wd_pi[448..480])),
-        ("r_tilde_aud_s", bytes(&wd_pi[480..512])),
-    ]);
-    let wd_data = xdr_bytes(&sc_map(vec![
-        ("payload", wd_payload.clone()),
-        ("proof", bytes(&wd_proof)),
-    ]));
+    let withdraw = |proof: &[u8]| {
+        let layout = [
+            ("c_spend_new", 2),
+            ("sigma", 1),
+            ("b_tilde", 1),
+            ("r_e_point", 2),
+            ("b_tilde_aud_s", 1),
+            ("r_tilde_aud_s", 1),
+        ];
+        token_data(&wd_pi, 8, &layout, proof)
+    };
     let mut bad_wd_proof = wd_proof.clone();
     bad_wd_proof[0] ^= 1;
-    let bad_wd_data = xdr_bytes(&sc_map(vec![
-        ("payload", wd_payload),
-        ("proof", bytes(&bad_wd_proof)),
-    ]));
 
     // Tampered withdraw proof must fail with ConfidentialTokenError::InvalidProof (3506) and roll back.
     run_op(
@@ -1287,7 +1262,12 @@ fn token_graph(expanded: bool) {
         &token_id,
         Some(&token_hash),
         "withdraw",
-        &[user.clone(), user.clone(), amount(300), bad_wd_data],
+        &[
+            user.clone(),
+            user.clone(),
+            amount(300),
+            withdraw(&bad_wd_proof),
+        ],
         error(3506),
     );
 
@@ -1297,7 +1277,7 @@ fn token_graph(expanded: bool) {
         &token_id,
         Some(&token_hash),
         "withdraw",
-        &[user.clone(), user.clone(), amount(300), wd_data],
+        &[user.clone(), user.clone(), amount(300), withdraw(&wd_proof)],
         ScVal::Void,
     );
 
@@ -1339,17 +1319,10 @@ fn token_graph(expanded: bool) {
         account_state(&reg_pi, &wd_pi[256..320], zero),
     );
     let (op, op_proof) = oz_proof("register_operator");
-    let op_data = xdr_bytes(&sc_map(vec![
-        (
-            "payload",
-            sc_map(vec![("y", bytes(&op[..64])), ("pvk", bytes(&op[64..128]))]),
-        ),
-        ("proof", bytes(&op_proof)),
-    ]));
     token(
         "operator-register",
         "register",
-        &[other_user.clone(), ScVal::U32(0), op_data],
+        &[other_user.clone(), ScVal::U32(0), register(&op, &op_proof)],
         ScVal::Void,
     );
 

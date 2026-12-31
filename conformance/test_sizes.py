@@ -61,6 +61,13 @@ class ReplayJournals(unittest.TestCase):
             self.assertEqual(src.read_bytes(), original)
             self.assertEqual(binary.read_bytes(), b"production")
 
+    def test_inlined_packages_keep_their_imports(self):
+        (self.root / "soro").mkdir()
+        (self.root / "soro/packages").symlink_to(ROOT / "packages")
+        for _, name, _ in replay.CASES["oz"]:
+            source = replay.fixture_source(self.root, ROOT / f"examples/{name}.soro")
+            self.assertNotIn('"./', source, name)
+
     def test_ttl_reference_must_run_the_same_tests(self):
         client = self.root / "ttl/src/test.rs"
         client.parent.mkdir(parents=True)
@@ -346,9 +353,9 @@ class Sizes(unittest.TestCase):
                 if not line.startswith(" "):
                     matched.add(line.split("\t")[0])
         stellar = {Path(case).name for case in STELLAR_MODULES}
-        for name, inventory, cohort in (("status", matched, matched),
-                                        ("benchmarks", stellar, stellar)):
-            data = json.loads((root / f"{name}.json").read_text())
+        status, benchmarks = (json.loads((root / f"{name}.json").read_text())
+                              for name in ("status", "benchmarks"))
+        for data, inventory in ((status, matched), (benchmarks, stellar)):
             self.assertEqual(data["artifacts"].keys(), inventory)
             for case, row in data["artifacts"].items():
                 for metric in ("full", "core"):
@@ -358,8 +365,6 @@ class Sizes(unittest.TestCase):
                     self.assertEqual(full, core + custom, case)
                     self.assertGreaterEqual(core, 8)
                     self.assertTrue(0 <= spec <= custom)
-            for key, field in (("modules", "full"), ("core", "core")):
-                pairs = {case: data["artifacts"][case][field] for case in cohort}
-                self.assertEqual(data[key], pairs)
-                reduction = median((r-s)/r for s, r in pairs.values())
-                self.assertEqual(data["summary"][key], f"{reduction:.1%}")
+        for key, field in (("modules", "full"), ("core", "core")):
+            reduction = median((r-s)/r for s, r in (row[field] for row in status["artifacts"].values()))
+            self.assertEqual(status["summary"][key], f"{reduction:.1%}")

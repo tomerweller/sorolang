@@ -2,19 +2,12 @@
 // OpenZeppelin Stellar Contracts v0.8.0, packages/access/src/ownable.
 // License: examples/openzeppelin/LICENSE.
 contract OzOwnable {
-    struct PendingTransfer { address: Address, live_until_ledger: u32 }
     instance admin: Address key ['Owner']
     temporary pending: PendingTransfer key ['PendingOwner']
     errors OwnableError {
         OwnerNotSet = 2100,
         TransferInProgress = 2101,
         OwnerAlreadySet = 2102
-    }
-    errors RoleTransferError {
-        NoPendingTransfer = 2200,
-        InvalidLiveUntilLedger = 2201,
-        InvalidPendingAccount = 2202,
-        TransferExpired = 2203
     }
     /// Event emitted when an ownership transfer is initiated.
     event OwnershipTransfer('ownership_transfer') { old_owner: Address, new_owner: Address, live_until_ledger: u32 }
@@ -39,19 +32,7 @@ contract OzOwnable {
         return current
     }
     pub fn only_owner() { _ = authorize() }
-    /* Zero cancels a nomination. The logical deadline is inclusive and
-       can be shorter than the temporary entry's minimum ledger lifetime. */
-    fn cancel(new: Address) {
-        let p = read pending else NoPendingTransfer
-        check p.address == new else InvalidPendingAccount
-        delete pending
-    }
-    fn nominate(new: Address, deadline: u32) {
-        check deadline <= max_live_until_ledger && deadline >= ledger_sequence else RoleTransferError.InvalidLiveUntilLedger
-        let ttl = deadline - ledger_sequence
-        write pending = PendingTransfer(address: new, live_until_ledger: deadline)
-        extend pending to ttl threshold ttl
-    }
+    use "./role_transfer"
     /// Initiates a 2-step ownership transfer to a new address.
     ///
     /// Requires authorization from the current owner. The new owner must later

@@ -5,7 +5,7 @@ use super::{expressions::is_word, *};
 #[derive(Clone, Copy)]
 pub(crate) enum LiteralContext {
     Contract,
-    Test { some_is_method: bool },
+    Test { some_is_declared: bool },
 }
 
 pub(crate) fn context(e: &mut syntax::Expr, want: &Type, mode: LiteralContext) {
@@ -78,7 +78,7 @@ pub(crate) fn context(e: &mut syntax::Expr, want: &Type, mode: LiteralContext) {
         } if !matches!(
             mode,
             LiteralContext::Test {
-                some_is_method: true
+                some_is_declared: true
             }
         ) && name == "some"
             && args.len() == 1

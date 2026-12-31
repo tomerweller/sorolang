@@ -26,7 +26,6 @@ mod tooling;
 #[doc(hidden)]
 pub mod wasm_bytes;
 
-pub use backend::constant_contract;
 pub use ir::{Type, builtin_signatures};
 pub use output::publish;
 use std::path::Path;

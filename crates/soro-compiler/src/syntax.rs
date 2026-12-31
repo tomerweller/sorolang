@@ -719,6 +719,15 @@ impl Contract {
             || self.schemas.contains_key(name)
     }
 
+    /// Whether `name(…)` builds an event, record or tuple. Module expansion
+    /// brings those declarations into the enclosing contract.
+    fn constructs(&self, name: &str) -> bool {
+        self.events.contains_key(name)
+            || self.records.contains_key(name)
+            || matches!(self.schemas.get(name), Some(Schema::Tuple(_)))
+            || self.modules.values().any(|(m, _, _)| m.constructs(name))
+    }
+
     // Modules and test fixtures can import the same wire declarations.
     // Merge only identical definitions, never their source positions.
     pub fn merge_declarations(&mut self, source: &mut Self, at: usize) -> Result<()> {

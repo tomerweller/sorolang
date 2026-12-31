@@ -1,0 +1,25 @@
+// SPDX-License-Identifier: MIT
+// OpenZeppelin Stellar Contracts v0.8.0, packages/access/src/role_transfer.
+// License: examples/openzeppelin/LICENSE.
+/* The importing contract declares where the nomination is stored:
+   temporary pending: PendingTransfer. */
+struct PendingTransfer { address: Address, live_until_ledger: u32 }
+errors RoleTransferError {
+    NoPendingTransfer = 2200,
+    InvalidLiveUntilLedger = 2201,
+    InvalidPendingAccount = 2202,
+    TransferExpired = 2203
+}
+/* Zero cancels a nomination. The logical deadline is inclusive and
+   can be shorter than the temporary entry's minimum ledger lifetime. */
+fn cancel(new: Address) {
+    let p = read pending else NoPendingTransfer
+    check p.address == new else InvalidPendingAccount
+    delete pending
+}
+fn nominate(new: Address, deadline: u32) {
+    check deadline <= max_live_until_ledger && deadline >= ledger_sequence else RoleTransferError.InvalidLiveUntilLedger
+    let ttl = deadline - ledger_sequence
+    write pending = PendingTransfer(address: new, live_until_ledger: deadline)
+    extend pending to ttl threshold ttl
+}

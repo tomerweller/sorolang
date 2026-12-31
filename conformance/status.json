@@ -1,808 +1,4 @@
 {
-  "modules": {
-    "account": [
-      5858,
-      6957
-    ],
-    "alloc": [
-      547,
-      2197
-    ],
-    "atomic_multiswap": [
-      1487,
-      1801
-    ],
-    "atomic_swap": [
-      1058,
-      1634
-    ],
-    "auth": [
-      419,
-      932
-    ],
-    "bls_signature": [
-      3329,
-      4406
-    ],
-    "cross_contract/contract_a": [
-      186,
-      477
-    ],
-    "cross_contract/contract_b": [
-      268,
-      688
-    ],
-    "custom_types": [
-      681,
-      1164
-    ],
-    "deep_contract_auth": [
-      877,
-      1740
-    ],
-    "deployer/contract": [
-      297,
-      593
-    ],
-    "deployer/deployer": [
-      652,
-      1043
-    ],
-    "errors": [
-      465,
-      748
-    ],
-    "eth_abi": [
-      439,
-      7452
-    ],
-    "events": [
-      443,
-      916
-    ],
-    "fuzzing": [
-      2377,
-      3300
-    ],
-    "groth16_verifier/contracts/bls12_381_verifier": [
-      1608,
-      4781
-    ],
-    "groth16_verifier/contracts/bn254_verifier": [
-      1590,
-      3685
-    ],
-    "hello_world": [
-      238,
-      626
-    ],
-    "import_ark_bn254": [
-      1008,
-      44911
-    ],
-    "increment": [
-      322,
-      613
-    ],
-    "increment_with_fuzz": [
-      322,
-      613
-    ],
-    "increment_with_pause": [
-      597,
-      921
-    ],
-    "liquidity_pool": [
-      3962,
-      8862
-    ],
-    "logging": [
-      229,
-      432
-    ],
-    "merkle_distribution": [
-      1974,
-      3668
-    ],
-    "mint-lock": [
-      2733,
-      4565
-    ],
-    "ml_dsa_account": [
-      2812,
-      3455
-    ],
-    "modular_account": [
-      3118,
-      3812
-    ],
-    "multisig_1_of_n_account/contract": [
-      3163,
-      3798
-    ],
-    "other_custom_types": [
-      6051,
-      10181
-    ],
-    "pause": [
-      277,
-      593
-    ],
-    "privacy-pools/contract": [
-      17239,
-      30121
-    ],
-    "simple_account": [
-      2789,
-      3428
-    ],
-    "single_offer": [
-      2990,
-      4404
-    ],
-    "timelock": [
-      1847,
-      3005
-    ],
-    "token": [
-      4463,
-      6788
-    ],
-    "ttl": [
-      877,
-      1355
-    ],
-    "upgradeable_contract/new_contract": [
-      698,
-      1446
-    ],
-    "upgradeable_contract/old_contract": [
-      478,
-      980
-    ],
-    "workspace/contract_a": [
-      186,
-      477
-    ],
-    "workspace/contract_b": [
-      268,
-      688
-    ],
-    "examples/confidential/allowlist-policy": [
-      13861,
-      16987
-    ],
-    "examples/confidential/auditor": [
-      14464,
-      19370
-    ],
-    "examples/confidential/compliant-token": [
-      47079,
-      65805
-    ],
-    "examples/confidential/factory": [
-      5663,
-      6995
-    ],
-    "examples/confidential/verifier": [
-      28602,
-      39531
-    ],
-    "examples/fee-forwarder-permissioned": [
-      16069,
-      20598
-    ],
-    "examples/fee-forwarder-permissionless": [
-      2484,
-      4364
-    ],
-    "examples/fungible-allowlist": [
-      24182,
-      29092
-    ],
-    "examples/fungible-blocklist": [
-      23805,
-      28438
-    ],
-    "examples/fungible-capped": [
-      9569,
-      11971
-    ],
-    "examples/fungible-governor/governor": [
-      21374,
-      25850
-    ],
-    "examples/fungible-governor/token": [
-      20206,
-      23586
-    ],
-    "examples/fungible-governor-timelock/governor": [
-      21137,
-      26703
-    ],
-    "examples/fungible-governor-timelock/token": [
-      20206,
-      23586
-    ],
-    "examples/fungible-merkle-airdrop": [
-      2299,
-      4130
-    ],
-    "examples/fungible-pausable": [
-      7864,
-      10903
-    ],
-    "examples/fungible-vault": [
-      25922,
-      34335
-    ],
-    "examples/fungible-votes": [
-      22069,
-      25759
-    ],
-    "examples/merkle-voting": [
-      2672,
-      4502
-    ],
-    "examples/multisig-smart-account/account": [
-      34261,
-      46990
-    ],
-    "examples/multisig-smart-account/ed25519-verifier": [
-      1166,
-      1759
-    ],
-    "examples/multisig-smart-account/factory": [
-      5748,
-      7010
-    ],
-    "examples/multisig-smart-account/spending-limit-policy": [
-      13842,
-      15798
-    ],
-    "examples/multisig-smart-account/threshold-policy": [
-      10460,
-      13073
-    ],
-    "examples/multisig-smart-account/webauthn-verifier": [
-      6515,
-      12208
-    ],
-    "examples/multisig-smart-account/weighted-threshold-policy": [
-      12038,
-      15629
-    ],
-    "examples/nft-access-control": [
-      23556,
-      28693
-    ],
-    "examples/nft-consecutive": [
-      9955,
-      12798
-    ],
-    "examples/nft-enumerable": [
-      15358,
-      18946
-    ],
-    "examples/nft-royalties": [
-      25967,
-      31510
-    ],
-    "examples/nft-sequential-minting": [
-      12710,
-      15833
-    ],
-    "examples/ownable": [
-      4384,
-      5678
-    ],
-    "examples/pausable": [
-      1446,
-      2582
-    ],
-    "examples/rwa/claim-issuer": [
-      8284,
-      13402
-    ],
-    "examples/rwa/claim-topics-and-issuers": [
-      18861,
-      23783
-    ],
-    "examples/rwa/compliance": [
-      23717,
-      29903
-    ],
-    "examples/rwa/compliance-country-allow": [
-      23634,
-      28016
-    ],
-    "examples/rwa/compliance-country-restrict": [
-      23703,
-      28084
-    ],
-    "examples/rwa/compliance-initial-lockup-period": [
-      25314,
-      29962
-    ],
-    "examples/rwa/compliance-max-balance": [
-      22935,
-      27358
-    ],
-    "examples/rwa/compliance-supply-limit": [
-      21600,
-      25376
-    ],
-    "examples/rwa/compliance-time-transfers-limits": [
-      24664,
-      28275
-    ],
-    "examples/rwa/compliance-transfer-allow": [
-      20854,
-      24377
-    ],
-    "examples/rwa/identity": [
-      7202,
-      10505
-    ],
-    "examples/rwa/identity-registry": [
-      12265,
-      18405
-    ],
-    "examples/rwa/identity-verifier": [
-      16399,
-      19551
-    ],
-    "examples/rwa/token": [
-      33097,
-      41289
-    ],
-    "examples/sac-admin-generic": [
-      7783,
-      9974
-    ],
-    "examples/sac-admin-wrapper": [
-      14456,
-      17935
-    ],
-    "examples/timelock-controller": [
-      23892,
-      28833
-    ],
-    "examples/upgradeable/lazy-v1": [
-      12722,
-      15814
-    ],
-    "examples/upgradeable/lazy-v2": [
-      12744,
-      16314
-    ],
-    "examples/upgradeable/upgrader": [
-      958,
-      1768
-    ],
-    "examples/upgradeable/v1": [
-      18683,
-      23403
-    ],
-    "examples/upgradeable/v2": [
-      23214,
-      28359
-    ],
-    "blend/backstop": [
-      16099,
-      25754
-    ],
-    "blend/factory": [
-      2088,
-      3545
-    ],
-    "blend/pool": [
-      38201,
-      50453
-    ]
-  },
-  "core": {
-    "account": [
-      3024,
-      3925
-    ],
-    "alloc": [
-      357,
-      1809
-    ],
-    "atomic_multiswap": [
-      1177,
-      1293
-    ],
-    "atomic_swap": [
-      824,
-      1202
-    ],
-    "auth": [
-      229,
-      544
-    ],
-    "bls_signature": [
-      727,
-      1606
-    ],
-    "cross_contract/contract_a": [
-      77,
-      170
-    ],
-    "cross_contract/contract_b": [
-      135,
-      357
-    ],
-    "custom_types": [
-      367,
-      652
-    ],
-    "deep_contract_auth": [
-      583,
-      1248
-    ],
-    "deployer/contract": [
-      160,
-      258
-    ],
-    "deployer/deployer": [
-      258,
-      451
-    ],
-    "errors": [
-      183,
-      268
-    ],
-    "eth_abi": [
-      273,
-      7088
-    ],
-    "events": [
-      197,
-      472
-    ],
-    "fuzzing": [
-      1939,
-      2664
-    ],
-    "groth16_verifier/contracts/bls12_381_verifier": [
-      1078,
-      4053
-    ],
-    "groth16_verifier/contracts/bn254_verifier": [
-      1060,
-      2957
-    ],
-    "hello_world": [
-      137,
-      327
-    ],
-    "import_ark_bn254": [
-      814,
-      44519
-    ],
-    "increment": [
-      173,
-      266
-    ],
-    "increment_with_fuzz": [
-      173,
-      266
-    ],
-    "increment_with_pause": [
-      323,
-      449
-    ],
-    "liquidity_pool": [
-      3380,
-      8017
-    ],
-    "logging": [
-      132,
-      137
-    ],
-    "merkle_distribution": [
-      844,
-      2340
-    ],
-    "mint-lock": [
-      1551,
-      3185
-    ],
-    "ml_dsa_account": [
-      306,
-      751
-    ],
-    "modular_account": [
-      516,
-      1012
-    ],
-    "multisig_1_of_n_account/contract": [
-      493,
-      930
-    ],
-    "other_custom_types": [
-      2897,
-      6829
-    ],
-    "pause": [
-      152,
-      270
-    ],
-    "privacy-pools/contract": [
-      12761,
-      25433
-    ],
-    "simple_account": [
-      299,
-      740
-    ],
-    "single_offer": [
-      2344,
-      3560
-    ],
-    "timelock": [
-      1429,
-      2389
-    ],
-    "token": [
-      2933,
-      5060
-    ],
-    "ttl": [
-      327,
-      607
-    ],
-    "upgradeable_contract/new_contract": [
-      428,
-      978
-    ],
-    "upgradeable_contract/old_contract": [
-      280,
-      584
-    ],
-    "workspace/contract_a": [
-      77,
-      170
-    ],
-    "workspace/contract_b": [
-      135,
-      357
-    ],
-    "examples/confidential/allowlist-policy": [
-      4107,
-      7035
-    ],
-    "examples/confidential/auditor": [
-      4594,
-      9302
-    ],
-    "examples/confidential/compliant-token": [
-      20832,
-      39360
-    ],
-    "examples/confidential/factory": [
-      1337,
-      2471
-    ],
-    "examples/confidential/verifier": [
-      17132,
-      27863
-    ],
-    "examples/fee-forwarder-permissioned": [
-      5551,
-      9882
-    ],
-    "examples/fee-forwarder-permissionless": [
-      1090,
-      2772
-    ],
-    "examples/fungible-allowlist": [
-      6891,
-      11603
-    ],
-    "examples/fungible-blocklist": [
-      6650,
-      11085
-    ],
-    "examples/fungible-capped": [
-      2823,
-      5027
-    ],
-    "examples/fungible-governor/governor": [
-      6036,
-      10314
-    ],
-    "examples/fungible-governor/token": [
-      6864,
-      10046
-    ],
-    "examples/fungible-governor-timelock/governor": [
-      6011,
-      11379
-    ],
-    "examples/fungible-governor-timelock/token": [
-      6864,
-      10046
-    ],
-    "examples/fungible-merkle-airdrop": [
-      1141,
-      2774
-    ],
-    "examples/fungible-pausable": [
-      3406,
-      6247
-    ],
-    "examples/fungible-vault": [
-      6911,
-      15126
-    ],
-    "examples/fungible-votes": [
-      7047,
-      10539
-    ],
-    "examples/merkle-voting": [
-      1454,
-      3086
-    ],
-    "examples/multisig-smart-account/account": [
-      12074,
-      24605
-    ],
-    "examples/multisig-smart-account/ed25519-verifier": [
-      316,
-      711
-    ],
-    "examples/multisig-smart-account/factory": [
-      1618,
-      2682
-    ],
-    "examples/multisig-smart-account/spending-limit-policy": [
-      5308,
-      7066
-    ],
-    "examples/multisig-smart-account/threshold-policy": [
-      3154,
-      5569
-    ],
-    "examples/multisig-smart-account/webauthn-verifier": [
-      4245,
-      9740
-    ],
-    "examples/multisig-smart-account/weighted-threshold-policy": [
-      4420,
-      7813
-    ],
-    "examples/nft-access-control": [
-      6841,
-      11780
-    ],
-    "examples/nft-consecutive": [
-      5129,
-      7774
-    ],
-    "examples/nft-enumerable": [
-      4400,
-      7790
-    ],
-    "examples/nft-royalties": [
-      8356,
-      13701
-    ],
-    "examples/nft-sequential-minting": [
-      3260,
-      6185
-    ],
-    "examples/ownable": [
-      1454,
-      2550
-    ],
-    "examples/pausable": [
-      692,
-      1630
-    ],
-    "examples/rwa/claim-issuer": [
-      3654,
-      8574
-    ],
-    "examples/rwa/claim-topics-and-issuers": [
-      6479,
-      11203
-    ],
-    "examples/rwa/compliance": [
-      6786,
-      12774
-    ],
-    "examples/rwa/compliance-country-allow": [
-      8380,
-      12564
-    ],
-    "examples/rwa/compliance-country-restrict": [
-      8405,
-      12588
-    ],
-    "examples/rwa/compliance-initial-lockup-period": [
-      8459,
-      12909
-    ],
-    "examples/rwa/compliance-max-balance": [
-      7061,
-      11286
-    ],
-    "examples/rwa/compliance-supply-limit": [
-      6114,
-      9692
-    ],
-    "examples/rwa/compliance-time-transfers-limits": [
-      8005,
-      11418
-    ],
-    "examples/rwa/compliance-transfer-allow": [
-      5772,
-      9097
-    ],
-    "examples/rwa/identity": [
-      2632,
-      5737
-    ],
-    "examples/rwa/identity-registry": [
-      7251,
-      13193
-    ],
-    "examples/rwa/identity-verifier": [
-      5633,
-      8587
-    ],
-    "examples/rwa/token": [
-      11054,
-      19048
-    ],
-    "examples/sac-admin-generic": [
-      3225,
-      5218
-    ],
-    "examples/sac-admin-wrapper": [
-      4178,
-      7459
-    ],
-    "examples/timelock-controller": [
-      7457,
-      12200
-    ],
-    "examples/upgradeable/lazy-v1": [
-      4044,
-      6938
-    ],
-    "examples/upgradeable/lazy-v2": [
-      3778,
-      7150
-    ],
-    "examples/upgradeable/upgrader": [
-      484,
-      1096
-    ],
-    "examples/upgradeable/v1": [
-      6493,
-      11015
-    ],
-    "examples/upgradeable/v2": [
-      6119,
-      11066
-    ],
-    "blend/backstop": [
-      12173,
-      22602
-    ],
-    "blend/factory": [
-      1126,
-      2457
-    ],
-    "blend/pool": [
-      30667,
-      43581
-    ]
-  },
   "artifacts": {
     "account": {
       "full": [
@@ -3375,11 +2571,11 @@
       12
     ],
     "examples/confidential/allowlist-policy": [
-      11,
+      8,
       36
     ],
     "examples/confidential/auditor": [
-      11,
+      8,
       29
     ],
     "examples/confidential/compliant-token": [
@@ -3391,7 +2587,7 @@
       97
     ],
     "examples/confidential/verifier": [
-      37,
+      34,
       39
     ],
     "examples/fee-forwarder-permissioned": [
@@ -3403,11 +2599,11 @@
       37
     ],
     "examples/fungible-allowlist": [
-      20,
+      17,
       55
     ],
     "examples/fungible-blocklist": [
-      19,
+      16,
       57
     ],
     "examples/fungible-capped": [
@@ -3491,7 +2687,7 @@
       36
     ],
     "examples/nft-royalties": [
-      28,
+      25,
       70
     ],
     "examples/nft-sequential-minting": [
@@ -3511,39 +2707,39 @@
       61
     ],
     "examples/rwa/claim-topics-and-issuers": [
-      11,
+      8,
       51
     ],
     "examples/rwa/compliance": [
-      15,
+      12,
       47
     ],
     "examples/rwa/compliance-country-allow": [
-      48,
+      45,
       72
     ],
     "examples/rwa/compliance-country-restrict": [
-      48,
+      45,
       72
     ],
     "examples/rwa/compliance-initial-lockup-period": [
-      11,
+      8,
       85
     ],
     "examples/rwa/compliance-max-balance": [
-      11,
+      8,
       89
     ],
     "examples/rwa/compliance-supply-limit": [
-      11,
+      8,
       67
     ],
     "examples/rwa/compliance-time-transfers-limits": [
-      11,
+      8,
       83
     ],
     "examples/rwa/compliance-transfer-allow": [
-      11,
+      8,
       66
     ],
     "examples/rwa/identity": [
@@ -3559,7 +2755,7 @@
       54
     ],
     "examples/rwa/token": [
-      26,
+      23,
       151
     ],
     "examples/sac-admin-generic": [
@@ -6900,7 +6096,7 @@
   "nativeCount": 3859,
   "summary": {
     "modules": "27.4%",
-    "lines": "64.3%",
+    "lines": "64.5%",
     "cpu": "29.1%",
     "core": "43.9%"
   }

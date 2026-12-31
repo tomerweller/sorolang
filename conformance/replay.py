@@ -168,7 +168,7 @@ def fixture_source(tree, src):
     """Expose package members to private tests without editing a shared example."""
     def inline(match):
         library = tree / "soro/packages" / (match[1] + ".soro")
-        return library.read_text().replace('= "./', '= "openzeppelin/')
+        return library.read_text().replace('"./', '"openzeppelin/')
     return re.sub(r'^    use "(openzeppelin/[a-z_]+)"$', inline, src.read_text(), flags=re.M)
 
 

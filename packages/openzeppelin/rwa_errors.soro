@@ -1,0 +1,31 @@
+// SPDX-License-Identifier: MIT
+// OpenZeppelin Stellar Contracts v0.8.0, packages/tokens/src/rwa.
+// License: examples/openzeppelin/LICENSE.
+errors RWAError {
+    /// Indicates an error related to insufficient balance for the operation.
+    InsufficientBalance = 300,
+    /// Indicates an error when an input must be >= 0.
+    LessThanZero = 301,
+    /// Indicates the address is frozen and cannot perform operations.
+    AddressFrozen = 302,
+    /// Indicates insufficient free tokens (due to partial freezing).
+    InsufficientFreeTokens = 303,
+    /// Indicates an identity cannot be verified.
+    IdentityVerificationFailed = 304,
+    /// Indicates the compliance contract is not set.
+    ComplianceNotSet = 307,
+    /// Indicates the onchain ID is not set.
+    OnchainIdNotSet = 308,
+    /// Indicates the version is not set.
+    VersionNotSet = 309,
+    /// Indicates the claim topics and issuers contract is not set.
+    ClaimTopicsAndIssuersNotSet = 310,
+    /// Indicates the identity registry storage contract is not set.
+    IdentityRegistryStorageNotSet = 311,
+    /// Indicates the identity verifier contract is not set.
+    IdentityVerifierNotSet = 312,
+    /// Indicates the old account and new account have different identities.
+    IdentityMismatch = 313,
+    /// Indicates the parallel arrays of a batch call have different lengths.
+    BatchSizeMismatch = 314
+}

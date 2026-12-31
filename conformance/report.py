@@ -28,7 +28,7 @@ evidence = benchmark("stellar", scenarios, "conformance", "--", SORO_DIFFERENTIA
 artifacts, metrics = stellar_measurements(evidence, scenarios)
 if artifacts.keys() != modules or examples.keys() != modules:
     raise SystemExit("Unexpected Stellar artifact inventory")
-data = {"modules": {}, "core": {}, "artifacts": {}, "lines": {}, "operations": {}, "examples": {}}
+data = {"artifacts": {}, "lines": {}, "operations": {}, "examples": {}}
 for case in sorted(modules):
     path = project / "examples" / examples[case]
     output = compile_module(path, project / "target/benchmarks" / f"{case}.wasm")
@@ -36,8 +36,6 @@ for case in sorted(modules):
     artifact = artifacts[case]
     row = measure(case, [output], reference, artifact.sha256, artifact.full)
     data["artifacts"][case] = row
-    data["modules"][case] = row["full"]
-    data["core"][case] = row["core"]
     if case in CASES:
         check_pair(case, output, reference)
 check_limits(data["artifacts"])
@@ -78,15 +76,15 @@ for (case, op), langs in sorted(metrics.items()):
     data["operations"].setdefault(case, {})[op] = {
         key: [x, y] for key, x, y in zip(("cpu", "memory", "reads", "writes"), a[1:], b[1:], strict=True)
     }
-    if [a[0], b[0]] != data["modules"][case]:
+    if [a[0], b[0]] != data["artifacts"][case]["full"]:
         raise SystemExit(f"{case}.{op}: metered WASM size differs")
-    cells = [(a[0], b[0]), data["core"][case], *zip(a[1:], b[1:])]
+    cells = [(a[0], b[0]), data["artifacts"][case]["core"], *zip(a[1:], b[1:])]
     report.append(f"| {case} | {op} | " + " | ".join(pair(x,y) for x,y in cells) + " |")
     for i in range(3):
         if i or case not in seen:
             ratios[i].append(a[i]/b[i])
     seen.add(case)
-ratios.append([s/r for s,r in (data["core"][case] for case in seen)])
+ratios.append([s/r for s,r in (data["artifacts"][case]["core"] for case in seen)])
 report += ["", "Median Soro/Rust: " + ", ".join(
     f"{label} **{ratio(median(values))}**" for label,values in zip(["deployable bytes per module","CPU per operation","memory per operation","core bytes per module"],ratios)
 ) + ".", "", "## Source", "",
@@ -119,27 +117,20 @@ report += ["", "## All WASM artifacts", "",
     "Whole files, including custom sections. The Soro compiler uses no external optimizer; Rust uses the Stellar CLI optimizer. "
     "The `auth` port exposes only `increment`. The separate Tallies example adds a getter.",
     "See also the [cross-suite comparison](SIZES.md).", "", *TABLE]
-sizes = data["modules"].values()
+sizes = [row["full"] for row in data["artifacts"].values()]
 for case, row in data["artifacts"].items():
     report.append(table_row(case, row))
 s,r = map(sum,zip(*sizes))
 report += ["",f"Deployable: Soro is smaller in **{sum(a<b for a,b in sizes)} of {len(sizes)}** pairs. "
     f"Median reduction **{ratio(median(1-a/b for a,b in sizes))}**. "
     f"Summing files: **{s:,} vs {r:,} bytes** ({ratio(1-s/r)} smaller)."]
-cores = data["core"].values()
-core_reduction = ratio(median(1-a/b for a,b in cores))
+cores = [row["core"] for row in data["artifacts"].values()]
 cs,cr = map(sum,zip(*cores))
 report += ["", f"Core: Soro is smaller in **{sum(a<b for a,b in cores)} of {len(cores)}** pairs. "
-           f"Median reduction **{core_reduction}**. Totals: **{cs:,} vs {cr:,} bytes**."]
+           f"Median reduction **{ratio(median(1-a/b for a,b in cores))}**. Totals: **{cs:,} vs {cr:,} bytes**."]
 
 # The docs build is offline: include the exact Rust sources used for the five comparisons.
 data["revision"] = subprocess.check_output(["git", "-C", src, "rev-parse", "HEAD"], text=True).strip()
-data["summary"] = {
-    "modules": ratio(median(1 - a/b for a,b in sizes)),
-    "core": core_reduction,
-    "cpu": ratio(1 - median(ratios[1])),
-    "lines": ratio(median(line_delta)),
-}
 license_text = (src / "LICENSE").read_bytes()
 snapshot = json.dumps(data, indent=2) + "\n"
 Path("conformance/RESULTS.md").write_text("\n".join(report)+"\n")

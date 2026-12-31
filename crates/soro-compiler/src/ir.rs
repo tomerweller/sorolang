@@ -647,6 +647,7 @@ pub fn check(mut source: syntax::Contract) -> Result<Typed> {
             || f.name == "memory"
             || c.records.contains_key(&f.name)
             || c.schemas.contains_key(&f.name)
+            || c.events.contains_key(&f.name)
         {
             return Err((
                 f.at,

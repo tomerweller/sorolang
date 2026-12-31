@@ -28,7 +28,7 @@ The host uses a separate shadow budget to collect observations. If that budget r
 
 Use `assert submit(101) fails TooHigh` to require an exact contract error. A qualified name such as `Limits.TooHigh` or a numeric code works too. `try submit(101)` returns the value or error for further inspection. Both `try` and `fails` check direct calls against declared public methods. To test a method outside that interface, use `try_call('method', 101)` or `fails(invoke_at(self, 'method', 101))`.
 
-Call test helpers directly. If the contract exports a method with the same name, the contract wins: `unordered()` calls the contract and `env::unordered(values)` sorts test values. Construct declared data just as in the contract, for example `Entry(amount: 5, status: Status.Open)`. Refer to declared errors by name with `error(Paused)` or by code with `error(1)`.
+Call test helpers directly. If the contract exports a method or declares an event, record or tuple struct with the same name, the contract wins: `unordered()` calls the contract and `env::unordered(values)` sorts test values. Construct declared data just as in the contract, for example `Entry(amount: 5, status: Status.Open)`. Refer to declared errors by name with `error(Paused)` or by code with `error(1)`.
 
 | Expression | Meaning inside a test |
 | --- | --- |

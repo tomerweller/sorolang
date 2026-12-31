@@ -280,13 +280,9 @@ class VerificationFailures(NegativeProof):
             shutil.copy(Path("examples/tallies") / ("tallies" + suffix), self.root)
 
     def failure(self, **env):
-        merged = {**os.environ, **env}
-        for key, value in list(merged.items()):
-            if value is None:
-                merged.pop(key, None)
         result = subprocess.run(
             [soro_cli(), "verify", "tallies.soro", "--cases", "4"],
-            cwd=self.root, env=merged, capture_output=True, text=True,
+            cwd=self.root, env={**os.environ, **env}, capture_output=True, text=True,
         )
         (self.root / "stderr.log").write_text(result.stderr)
         self.assertEqual(result.returncode, 1, result)

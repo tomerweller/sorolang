@@ -12,7 +12,6 @@ use wasm_encoder::{Instruction as I, ValType::I64, *};
 
 mod builtins;
 mod calls;
-mod constant;
 mod data;
 mod entry;
 mod facts;
@@ -23,7 +22,6 @@ mod native;
 mod optimize;
 mod outline;
 mod spec;
-pub use constant::constant_contract;
 
 #[derive(Clone)]
 enum Op {

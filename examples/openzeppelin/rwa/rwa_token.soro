@@ -6,10 +6,7 @@ contract RWAToken {
     use "openzeppelin/rwa_token"
     use "openzeppelin/access_control"
     module token = "openzeppelin/fungible"()
-    policy token {
-        always: set_metadata, issue, issue_untracked, increase_supply, total_supply, balance, transfer,
-            transfer_from, approve, burn, burn_from, burn_untracked, burn_from_untracked, issue_shares, redeem_shares, move_authorized
-    }
+    policy token { always: TokenOperations }
     export balance, total_supply, allowance, approve, decimals, name, symbol from token
     init(name: String, symbol: String, admin: Address, manager: Address, compliance: Address, identity_verifier: Address) {
         token.init()

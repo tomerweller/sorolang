@@ -51,8 +51,7 @@ two modules. The report shows the effects of the functions after expansion.
    reachability witnesses to the unmodified release WASM module (verifying
    section and body preservation) and runs Certora Prover 8.22.0-soro.4 (`-smt_useBV`).
 
-The backend reads [the Poseidon tables](../crates/soro-compiler/src/poseidon.rs). The standalone
-[constant emitter](../crates/soro-compiler/src/backend/constant.rs) demonstrates the Rust API without the parser.
+The backend reads [the Poseidon tables](../crates/soro-compiler/src/poseidon.rs).
 
 For unsigned 32- or 64-bit words `hi` and `lo`, the backend packs
 `hi as u128 * 18446744073709551616u128 + lo as u128`
