@@ -61,6 +61,13 @@ class ReplayJournals(unittest.TestCase):
             self.assertEqual(src.read_bytes(), original)
             self.assertEqual(binary.read_bytes(), b"production")
 
+    def test_inlined_packages_keep_their_imports(self):
+        (self.root / "soro").mkdir()
+        (self.root / "soro/packages").symlink_to(ROOT / "packages")
+        for _, name, _ in replay.CASES["oz"]:
+            source = replay.fixture_source(self.root, ROOT / f"examples/{name}.soro")
+            self.assertNotIn('"./', source, name)
+
     def test_ttl_reference_must_run_the_same_tests(self):
         client = self.root / "ttl/src/test.rs"
         client.parent.mkdir(parents=True)
